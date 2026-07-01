@@ -1,0 +1,27 @@
+slug: literature-retrieval
+title: Literature retrieval
+summary: Fetch bibliographic metadata and open-access full text for papers by DOI, via CrossRef, Unpaywall, and the PubMed Central open-access subset.
+status: experimental
+tags:
+  - literature
+  - doi
+  - retrieval
+keywords:
+  - doi
+  - crossref
+  - unpaywall
+  - pubmed central
+  - pmc
+  - open access
+  - full text
+required_tools:
+  - literature_fetch_metadata
+  - literature_download_paper
+optional_tools:
+  - literature_find_open_access_location
+  - literature_fetch_papers
+artifact_outputs:
+  - file_path
+example_prompts:
+  - Get the CrossRef metadata and abstract for DOI 10.1038/s41586-021-03819-2.
+  - Download the open-access full text for these five DOIs and tell me which ones don't have an OA copy.
