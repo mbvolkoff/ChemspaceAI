@@ -6,11 +6,18 @@ Toolkit for canonical QSAR report payload and LaTeX export.
 
 from __future__ import annotations
 
+import json
+import re
+import zipfile
+from datetime import datetime
+from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 import pandas as pd
-
 from agno.agent import Agent
 from agno.tools.toolkit import Toolkit
 
@@ -23,9 +30,11 @@ from cs_copilot.agents.qsar_report_payload import (
     add_table_block,
     init_report_payload,
 )
+from cs_copilot.storage import S3, OutputOperation, operation_rel_path
+from cs_copilot.storage.layout import sanitize_path_part
 from cs_copilot.tools.prediction.catalog import PredictionModelCatalog
 
-from .qsar_latex import write_latex_report, write_payload_json
+from .qsar_latex import render_report_payload_to_latex, write_latex_report, write_payload_json
 
 
 def _get_report_state(agent: Agent) -> Dict[str, Any]:
@@ -61,6 +70,302 @@ def _format_metric_triplet(metrics: Dict[str, Any]) -> Optional[str]:
     if mae is not None:
         parts.append(f"MAE = {mae}")
     return ", ".join(parts) if parts else None
+
+
+class _ReadableHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.title = ""
+        self._in_title = False
+        self._skip_depth = 0
+        self.parts: List[str] = []
+
+    def handle_starttag(self, tag: str, attrs: List[tuple[str, Optional[str]]]) -> None:
+        if tag in {"script", "style", "noscript", "svg"}:
+            self._skip_depth += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in {"p", "br", "li", "h1", "h2", "h3", "tr"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style", "noscript", "svg"} and self._skip_depth:
+            self._skip_depth -= 1
+        elif tag == "title":
+            self._in_title = False
+        elif tag in {"p", "li", "h1", "h2", "h3", "tr"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        text = " ".join(data.split())
+        if not text or self._skip_depth:
+            return
+        if self._in_title:
+            self.title = f"{self.title} {text}".strip()
+        else:
+            self.parts.append(text)
+
+    def readable_text(self, *, max_chars: int) -> str:
+        text = " ".join(" ".join(self.parts).split())
+        return text[:max_chars].strip()
+
+
+def _utc_stamp() -> str:
+    return datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+
+def _safe_report_id(value: Optional[str]) -> str:
+    return sanitize_path_part(value or f"qsaria_publication_{_utc_stamp()}")
+
+
+def _payload_to_markdown(payload: Dict[str, Any]) -> str:
+    lines = [f"# {payload.get('title', 'QSARIA publication report')}", ""]
+    intro = str(payload.get("intro") or "").strip()
+    if intro:
+        lines.extend([intro, ""])
+    metadata = payload.get("metadata") or {}
+    if metadata:
+        lines.extend(["## Report Metadata", ""])
+        for key, value in metadata.items():
+            if value not in (None, "", [], {}, ()):
+                lines.append(f"- **{key}**: {value}")
+        lines.append("")
+    for section in payload.get("sections", []) or []:
+        title = section.get("title")
+        if title:
+            lines.extend([f"## {title}", ""])
+        for block in section.get("blocks", []) or []:
+            block_title = block.get("title")
+            if block_title:
+                lines.extend([f"### {block_title}", ""])
+            block_type = block.get("type")
+            if block_type == "paragraph":
+                lines.extend([str(block.get("text", "")).strip(), ""])
+            elif block_type == "bullets":
+                lines.extend(f"- {item}" for item in block.get("items", []) or [])
+                lines.append("")
+            elif block_type == "kv_list":
+                for key, value in block.get("items", []) or []:
+                    lines.append(f"- **{key}**: {value}")
+                lines.append("")
+            elif block_type == "table":
+                columns = [str(column) for column in block.get("columns", []) or []]
+                rows = block.get("rows", []) or []
+                if columns:
+                    lines.append("| " + " | ".join(columns) + " |")
+                    lines.append("| " + " | ".join(["---"] * len(columns)) + " |")
+                    for row in rows:
+                        padded = [str(cell) for cell in row[: len(columns)]]
+                        padded.extend([""] * (len(columns) - len(padded)))
+                        lines.append("| " + " | ".join(padded) + " |")
+                    lines.append("")
+            elif block_type == "files":
+                for item in block.get("items", []) or []:
+                    label = item.get("label", "File")
+                    path = item.get("path", "")
+                    lines.append(f"- **{label}**: `{path}`")
+                lines.append("")
+    return "\n".join(lines).strip() + "\n"
+
+
+def _markdown_to_payload(markdown: str, *, report_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+    first_heading = None
+    for line in markdown.splitlines():
+        if line.startswith("#"):
+            first_heading = line.lstrip("#").strip()
+            break
+    payload = init_report_payload(
+        report_type="qsaria_publication",
+        title=title or first_heading or "QSARIA publication report",
+        intro="Publication-style QSARIA report exported from the final chat report.",
+        metadata={"report_id": report_id, "generated_date": _utc_stamp()},
+    )
+    current_title = "Publication Report"
+    current_lines: List[str] = []
+
+    def flush_section() -> None:
+        text = "\n".join(current_lines).strip()
+        if not text:
+            return
+        section = add_section(payload, title=current_title)
+        add_paragraph_block(section, title="", text=text)
+
+    for line in markdown.splitlines():
+        if line.startswith("# "):
+            continue
+        if line.startswith("## "):
+            flush_section()
+            current_title = line.lstrip("#").strip()
+            current_lines = []
+            continue
+        current_lines.append(line)
+    flush_section()
+    if not payload["sections"]:
+        section = add_section(payload, title="Publication Report")
+        add_paragraph_block(section, title="", text=markdown)
+    payload["source_markdown"] = markdown
+    return payload
+
+
+def _notebook_json(markdown: str, *, title: str) -> str:
+    return json.dumps(
+        {
+            "cells": [
+                {
+                    "cell_type": "markdown",
+                    "metadata": {},
+                    "source": [f"# {title}\n\n", *markdown.splitlines(keepends=True)],
+                }
+            ],
+            "metadata": {
+                "kernelspec": {
+                    "display_name": "Python 3",
+                    "language": "python",
+                    "name": "python3",
+                },
+                "language_info": {"name": "python"},
+            },
+            "nbformat": 4,
+            "nbformat_minor": 5,
+        },
+        indent=2,
+        ensure_ascii=False,
+    ) + "\n"
+
+
+def _write_session_file(rel_path: str, data: str | bytes, mode: str) -> str:
+    with S3.open(rel_path, mode) as handle:
+        handle.write(data)
+    return S3.path(rel_path)
+
+
+def _write_local_file(path: Path, data: str | bytes, mode: str) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if "b" in mode:
+        path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+    else:
+        path.write_text(data if isinstance(data, str) else data.decode("utf-8"), encoding="utf-8")
+    return str(path)
+
+
+def _zip_bytes(files: Dict[str, str | bytes]) -> bytes:
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for filename, data in files.items():
+            archive.writestr(filename, data)
+    return buffer.getvalue()
+
+
+def _read_file_ref(path: str) -> bytes:
+    local_path = Path(path)
+    if local_path.exists():
+        return local_path.read_bytes()
+    with S3.open(path, "rb") as handle:
+        return handle.read()
+
+
+def _relative_to_model_root(path: Path, model_root: Path) -> str:
+    return path.relative_to(model_root).as_posix()
+
+
+def _update_model_metadata(
+    *,
+    metadata_path: Path,
+    model_root: Path,
+    report_id: str,
+    files: Dict[str, str],
+) -> None:
+    payload: Dict[str, Any] = {}
+    if metadata_path.exists():
+        try:
+            payload = json.loads(metadata_path.read_text())
+        except Exception:
+            payload = {}
+    entry = {
+        "report_id": report_id,
+        "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "files": files,
+    }
+    reports = payload.setdefault("reports", {})
+    existing = [
+        item
+        for item in reports.get("publication_reports", [])
+        if item.get("report_id") != report_id
+    ]
+    reports["publication_reports"] = [*existing, entry]
+    reports["latest_publication_report"] = entry
+    payload.setdefault("artifacts", {})["publication_reports"] = files
+    metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+
+def attach_publication_bundle_to_model(
+    *,
+    bundle: Dict[str, Any],
+    model_id: str,
+    model_root: str,
+    metadata_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Copy a publication report bundle into a persisted model artifact folder."""
+    root = Path(model_root).expanduser().resolve()
+    report_id = _safe_report_id(bundle.get("report_id") or model_id)
+    reports_dir = root / "artifacts" / "reports" / report_id
+    session_files = bundle.get("session_files") or {}
+    model_files: Dict[str, str] = {}
+    for kind, source in session_files.items():
+        if not source:
+            continue
+        suffix = Path(str(source)).suffix or ".txt"
+        filename = {
+            "markdown": "report.md",
+            "latex": "report.tex",
+            "notebook": "report.ipynb",
+            "payload": "report.payload.json",
+            "manifest": "artifact_manifest.json",
+            "zip": "publication_report_bundle.zip",
+        }.get(kind, f"{sanitize_path_part(kind)}{suffix}")
+        target = reports_dir / filename
+        _write_local_file(target, _read_file_ref(str(source)), "wb")
+        model_files[kind] = _relative_to_model_root(target, root)
+
+    if model_files:
+        resolved_metadata_path = Path(metadata_path).expanduser().resolve() if metadata_path else root / "metadata.json"
+        _update_model_metadata(
+            metadata_path=resolved_metadata_path,
+            model_root=root,
+            report_id=report_id,
+            files=model_files,
+        )
+    return {
+        "attached": bool(model_files),
+        "model_id": model_id,
+        "model_root": str(root),
+        "report_id": report_id,
+        "model_files": model_files,
+    }
+
+
+def attach_latest_publication_report_to_model(
+    *,
+    agent: Optional[Agent],
+    model_id: str,
+    model_root: Optional[str],
+    metadata_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    if agent is None or not model_root:
+        return None
+    state = _get_report_state(agent)
+    bundle = state.get("last_result", {}).get("publication_bundle")
+    if not bundle:
+        return None
+    result = attach_publication_bundle_to_model(
+        bundle=bundle,
+        model_id=model_id,
+        model_root=model_root,
+        metadata_path=metadata_path,
+    )
+    state["last_result"]["publication_bundle"] = {**bundle, "model_attachment": result}
+    return result
 
 
 def _extract_validation_summary(
@@ -146,6 +451,8 @@ class QSARReportingToolkit(Toolkit):
         self.register(self.build_prediction_report_payload)
         self.register(self.export_qsar_latex_report)
         self.register(self.export_latest_prediction_report_bundle)
+        self.register(self.export_publication_report_bundle)
+        self.register(self.fetch_publication_context_url)
 
     def init_qsar_report_payload(
         self,
@@ -223,8 +530,7 @@ class QSARReportingToolkit(Toolkit):
 
         catalog = PredictionModelCatalog.load()
         catalog.refresh_from_internal_store(persist=False)
-        record_payload = catalog.models.get(model_id)
-        record = record_payload if record_payload is not None else None
+        record = next((item for item in catalog.list_models() if item.model_id == model_id), None)
 
         df = pd.read_csv(preds_path)
         ad_columns = latest.get("applicability_domain_columns") or []
@@ -456,7 +762,7 @@ class QSARReportingToolkit(Toolkit):
         root = (
             Path(output_dir).expanduser().resolve()
             if output_dir
-            else (Path(".files") / "qsar_reports").resolve()
+            else Path(S3.path(operation_rel_path(OutputOperation.REPORTS, "qsaria_publication"))).resolve()
         )
         root.mkdir(parents=True, exist_ok=True)
         name = basename or f"{payload.get('report_type', 'qsar_report')}_report"
@@ -500,4 +806,160 @@ class QSARReportingToolkit(Toolkit):
             agent=agent,
         )
         result["report_payload"] = payload
+        return result
+
+    def export_publication_report_bundle(
+        self,
+        *,
+        payload: Optional[Dict[str, Any]] = None,
+        report_markdown: Optional[str] = None,
+        report_id: Optional[str] = None,
+        basename: Optional[str] = None,
+        model_id: Optional[str] = None,
+        model_root: Optional[str] = None,
+        metadata_path: Optional[str] = None,
+        agent: Optional[Agent] = None,
+    ) -> Dict[str, Any]:
+        """Export a QSARIA publication report as Markdown, LaTeX, notebook, payload, manifest, and zip."""
+        resolved_report_id = _safe_report_id(report_id or basename)
+        if payload is None:
+            if not report_markdown:
+                raise ValueError("payload or report_markdown is required")
+            payload = _markdown_to_payload(report_markdown, report_id=resolved_report_id)
+        markdown = report_markdown or _payload_to_markdown(payload)
+        title = str(payload.get("title") or "QSARIA publication report")
+        latex = render_report_payload_to_latex(payload)
+        notebook = _notebook_json(markdown, title=title)
+        payload_json = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        manifest = {
+            "report_id": resolved_report_id,
+            "report_type": "qsaria_publication",
+            "model_id": model_id or (payload.get("metadata") or {}).get("model_id"),
+            "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "files": {
+                "markdown": "report.md",
+                "latex": "report.tex",
+                "notebook": "report.ipynb",
+                "payload": "report.payload.json",
+                "manifest": "artifact_manifest.json",
+                "zip": "publication_report_bundle.zip",
+            },
+        }
+        manifest_json = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        files: Dict[str, str | bytes] = {
+            "report.md": markdown,
+            "report.tex": latex,
+            "report.ipynb": notebook,
+            "report.payload.json": payload_json,
+            "artifact_manifest.json": manifest_json,
+        }
+        files["publication_report_bundle.zip"] = _zip_bytes(files)
+
+        rel_dir = operation_rel_path(
+            OutputOperation.REPORTS,
+            "qsaria_publication",
+            resolved_report_id,
+            session_state=getattr(agent, "session_state", None),
+        )
+        session_files = {
+            "markdown": _write_session_file(f"{rel_dir}/report.md", markdown, "w"),
+            "latex": _write_session_file(f"{rel_dir}/report.tex", latex, "w"),
+            "notebook": _write_session_file(f"{rel_dir}/report.ipynb", notebook, "w"),
+            "payload": _write_session_file(f"{rel_dir}/report.payload.json", payload_json, "w"),
+            "manifest": _write_session_file(f"{rel_dir}/artifact_manifest.json", manifest_json, "w"),
+            "zip": _write_session_file(
+                f"{rel_dir}/publication_report_bundle.zip",
+                files["publication_report_bundle.zip"],
+                "wb",
+            ),
+        }
+        result: Dict[str, Any] = {
+            "exported": True,
+            "report_id": resolved_report_id,
+            "session_report_dir": S3.path(rel_dir),
+            "session_files": session_files,
+            "model_attachment": None,
+            "report_payload": payload,
+        }
+        if model_root:
+            result["model_attachment"] = attach_publication_bundle_to_model(
+                bundle=result,
+                model_id=model_id or str((payload.get("metadata") or {}).get("model_id") or resolved_report_id),
+                model_root=model_root,
+                metadata_path=metadata_path,
+            )
+        if agent is not None:
+            state = _get_report_state(agent)
+            state["last_result"]["report_payload"] = payload
+            state["last_result"]["publication_bundle"] = result
+        return result
+
+    def fetch_publication_context_url(
+        self,
+        *,
+        url: str,
+        max_chars: int = 12000,
+        timeout_seconds: int = 20,
+        agent: Optional[Agent] = None,
+    ) -> Dict[str, Any]:
+        """Fetch a public web page and return a compact context packet for QSARIA reports."""
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Only absolute http(s) URLs are supported")
+        capped_chars = max(1000, min(int(max_chars), 40000))
+        request = Request(
+            url,
+            headers={
+                "User-Agent": "ChemSpaceCopilot-QSARIA/1.0",
+                "Accept": "text/html,text/plain,application/xhtml+xml,*/*;q=0.8",
+            },
+        )
+        with urlopen(request, timeout=max(1, min(int(timeout_seconds), 60))) as response:
+            content_type = response.headers.get("content-type", "")
+            raw = response.read(capped_chars * 4)
+        text = raw.decode("utf-8", errors="replace")
+        title = ""
+        if "html" in content_type.lower() or re.search(r"<html|<body|<title", text, flags=re.I):
+            parser = _ReadableHTMLParser()
+            parser.feed(text)
+            title = parser.title
+            readable = parser.readable_text(max_chars=capped_chars)
+        else:
+            readable = " ".join(text.split())[:capped_chars].strip()
+
+        rel_path = operation_rel_path(
+            OutputOperation.REPORTS,
+            "qsaria_publication",
+            "context_sources",
+            f"{sanitize_path_part(parsed.netloc)}_{_utc_stamp()}.json",
+            session_state=getattr(agent, "session_state", None),
+        )
+        payload = {
+            "url": url,
+            "title": title,
+            "content_type": content_type,
+            "text": readable,
+            "fetched_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "usage_rule": "Use only explicit facts from this text; do not invent citations or claims.",
+        }
+        _write_session_file(rel_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "w")
+        result = {
+            "fetched": True,
+            "url": url,
+            "title": title,
+            "content_type": content_type,
+            "text_preview": readable,
+            "text_char_count": len(readable),
+            "artifact_path": S3.path(rel_path),
+            "publication_context_packet": {
+                "source_url": url,
+                "source_title": title,
+                "source_artifact_path": S3.path(rel_path),
+                "source_excerpt": readable[: min(len(readable), 4000)],
+            },
+        }
+        if agent is not None:
+            state = _get_report_state(agent)
+            sources = state["last_result"].setdefault("publication_context_sources", [])
+            sources.append(result)
         return result

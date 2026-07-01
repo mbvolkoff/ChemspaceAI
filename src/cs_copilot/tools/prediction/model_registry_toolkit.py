@@ -14,6 +14,10 @@ from typing import Any, Dict, List, Mapping, Optional
 from agno.agent import Agent
 from agno.tools.toolkit import Toolkit
 
+from cs_copilot.tools.reporting.qsar_reporting_toolkit import (
+    attach_latest_publication_report_to_model,
+)
+
 from .backend import PredictionModelRecord, PredictionTaskSpec
 from .backend_capabilities import get_backend_capabilities
 from .catalog import DEFAULT_INTERNAL_MODEL_ROOT, PredictionModelCatalog
@@ -1392,11 +1396,17 @@ class ModelRegistryToolkit(Toolkit):
             governance_assessment=governance_assessment,
             status_reason=status_reason,
         )
+        publication_report_attachment = attach_latest_publication_report_to_model(
+            agent=agent,
+            model_id=persisted_record.model_id,
+            model_root=materialized.get("model_root"),
+            metadata_path=resolved_metadata_path,
+        )
 
         prediction_state["registered"].pop(model_id, None)
         prediction_state["registered"][canonical_model_id] = persisted_record.as_dict()
 
-        return {
+        result = {
             "catalog_path": str(self.catalog.source_path),
             "model_id": persisted_record.model_id,
             "status": persisted_record.status,
@@ -1408,6 +1418,9 @@ class ModelRegistryToolkit(Toolkit):
             "status_reason": status_reason,
             "record": _compact_persisted_record_for_response(persisted_record),
         }
+        if publication_report_attachment:
+            result["publication_report_attachment"] = publication_report_attachment
+        return result
 
     def list_registered_models(self, agent: Optional[Agent] = None) -> List[Dict[str, Any]]:
         """List models registered in the current session."""
