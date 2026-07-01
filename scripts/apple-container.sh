@@ -73,7 +73,7 @@ if [ -f "$BUILD_CONTEXT/Dockerfile" ]; then
   rm -f "$BUILD_CONTEXT/Dockerfile.bak"
 fi
 
-for path in public src examples; do
+for path in public src examples skills workflow_catalog; do
   if [ -d "$path" ]; then
     mkdir -p "$BUILD_CONTEXT/$path"
     rsync -a "$path/" "$BUILD_CONTEXT/$path/"
