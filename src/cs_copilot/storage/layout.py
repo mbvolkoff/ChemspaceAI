@@ -26,6 +26,7 @@ class OutputOperation(str, Enum):
     CHEMICAL_SPACE = "01_chemical_space"
     ANALOG_GENERATION = "02_analog_generation"
     RETROSYNTHESIS = "03_retrosynthesis"
+    STRUCTURE_PREDICTION = "04_structure_prediction"
     REPORTS = "reports"
 
 

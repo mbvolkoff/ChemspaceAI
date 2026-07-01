@@ -1,0 +1,15 @@
+#!/usr/bin/env python
+# coding: utf-8
+"""Structure prediction tools (sequence -> 3D structure via remote APIs)."""
+
+from .structure_prediction_toolkit import (
+    StructurePrediction,
+    StructurePredictionError,
+    StructurePredictionToolkit,
+)
+
+__all__ = [
+    "StructurePredictionToolkit",
+    "StructurePredictionError",
+    "StructurePrediction",
+]

@@ -86,6 +86,26 @@ HUGGINGFACE_PEPTIDE_WAE_REPO = "axelrolov/wae_peptides"
 DEFAULT_GTM_MODEL_PATH = os.path.expanduser("~/.cache/cs_copilot/models/gtm")
 HUGGINGFACE_GTM_REPO = "axelrolov/chemspacecopilot-gtm"
 
+# Structure prediction (sequence -> 3D structure) remote API defaults.
+# ESMFold public endpoint folds arbitrary sequences and returns PDB text directly;
+# AlphaFold DB retrieves precomputed structures keyed by UniProt accession.
+ESMFOLD_API_URL = os.getenv(
+    "ESMFOLD_API_URL", "https://api.esmatlas.com/foldSequence/v1/pdb/"
+)
+ALPHAFOLD_DB_API_URL = os.getenv(
+    "ALPHAFOLD_DB_API_URL", "https://alphafold.ebi.ac.uk/api/prediction"
+)
+# ESMFold public endpoint rejects very long sequences; skip-and-flag above this.
+ESMFOLD_MAX_SEQUENCE_LENGTH = int(os.getenv("ESMFOLD_MAX_SEQUENCE_LENGTH", "400"))
+# (connect, read) timeout in seconds; folding can take a while server-side.
+STRUCTURE_API_TIMEOUT = (
+    float(os.getenv("STRUCTURE_API_CONNECT_TIMEOUT", "10")),
+    float(os.getenv("STRUCTURE_API_READ_TIMEOUT", "300")),
+)
+STRUCTURE_API_RETRIES = int(os.getenv("STRUCTURE_API_RETRIES", "3"))
+# Polite delay between remote calls when folding a batch of sequences.
+STRUCTURE_API_RATE_LIMIT_DELAY = float(os.getenv("STRUCTURE_API_RATE_LIMIT_DELAY", "1.0"))
+
 # DBAASP antimicrobial peptide data
 DEFAULT_DBAASP_DATA_PATH = os.path.expanduser("~/.cache/cs_copilot/data/dbaasp_data.csv")
 
