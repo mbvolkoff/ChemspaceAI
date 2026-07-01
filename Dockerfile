@@ -126,7 +126,11 @@ COPY package.json ./
 COPY prisma ./prisma
 
 RUN npm install \
-    && npx prisma generate
+    && if [ -f prisma/schema.prisma ]; then \
+        npx prisma generate --schema=prisma/schema.prisma; \
+    else \
+        echo "Prisma schema not found; skipping prisma generate."; \
+    fi
 
 # Runtime prep
 RUN mkdir -p /app/data
