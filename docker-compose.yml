@@ -8,11 +8,11 @@ services:
       dockerfile: Dockerfile
       args:
         # Selects the base image inside Dockerfile:
-        #   amd64 -> python:3.11-slim (CUDA torch from PyPI)
-        #   arm64 -> nvcr.io/nvidia/pytorch (CUDA torch for DGX Spark / GB10)
-        # docker-start.sh detects the host arch and exports TARGETARCH;
-        # direct `docker compose build` on x86_64 hosts defaults to amd64.
+        #   BASE_FLAVOR=amd64 -> public python:3.11-slim
+        #   BASE_FLAVOR=arm64-apple -> public python:3.11-slim for Apple Container
+        #   BASE_FLAVOR=arm64-dgx -> nvcr.io/nvidia/pytorch for DGX Spark / GB10
         TARGETARCH: ${TARGETARCH:-amd64}
+        BASE_FLAVOR: ${BASE_FLAVOR:-amd64}
     image: cs_copilot_chainlit-app
     container_name: cs_copilot-app
     ports:

@@ -63,6 +63,16 @@ do
   [ -e "$path" ] && rsync -a "$path" "$BUILD_CONTEXT/"
 done
 
+# Apple Container on macOS should never resolve the NVIDIA NGC base image.
+# Some builders fetch metadata for every FROM stage, even when BASE_FLAVOR
+# selects the public arm64-apple stage.
+if [ -f "$BUILD_CONTEXT/Dockerfile" ]; then
+  sed -i.bak \
+    's#FROM nvcr.io/nvidia/pytorch:25.11-py3 AS base-arm64-dgx#FROM python:3.11-slim AS base-arm64-dgx#' \
+    "$BUILD_CONTEXT/Dockerfile"
+  rm -f "$BUILD_CONTEXT/Dockerfile.bak"
+fi
+
 for path in public src examples; do
   if [ -d "$path" ]; then
     mkdir -p "$BUILD_CONTEXT/$path"
@@ -77,7 +87,11 @@ fi
 
 container system start >/dev/null 2>&1 || true
 if [ "${APPLE_CONTAINER_SKIP_BUILD:-false}" != "1" ]; then
-  build_args=(-t "$IMAGE")
+  build_args=(
+    --build-arg TARGETARCH=arm64
+    --build-arg BASE_FLAVOR=arm64-apple
+    -t "$IMAGE"
+  )
   if [ "${APPLE_CONTAINER_NO_CACHE:-false}" = "1" ]; then
     build_args+=(--no-cache)
   fi
