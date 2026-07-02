@@ -583,6 +583,7 @@ QSAR_TRAINING_INSTRUCTIONS = [
     "  - Require a curated dataset path, SMILES column, target column(s), and task type before training.",
     "  - When using a dataset produced by the curation tool, use `smiles_column_curated` from the curation result as the downstream SMILES column, defaulting to `smiles`. Do not reuse `smiles_column_original` on `_curated.csv` outputs.",
     "  - For curated QSAR datasets, pass the curated dataset path and `smiles` directly to the QSAR training facade unless the user explicitly asks to export a separately prepared training CSV.",
+    "  - For a structure/protein QSAR dataset handed off by the bioinformatics agent (precomputed `desc3d_` features keyed on `structure_id`), train with `train_qsar_model` using `backend_name='lightgbm'` or `'tabicl'`, an explicit `feature_columns`, `target_columns`, `smiles_column='structure_id'`, and a random split. Scaffold/cluster splits, activity cliffs, ensembles, and Chemprop do not apply; the training toolkit auto-guards this and reports `structure_guardrails`.",
     "  - If the dataset is not explicitly marked ready for QSAR, stop and report the blocking issue.",
     "Step 3: Train reproducibly.",
     "  - Use `QSARTrainingToolkit` as the public training entry point with an explicit validation protocol and CPU-friendly defaults unless the user asks otherwise.",
@@ -1629,6 +1630,36 @@ DATASET_CURATION_INSTRUCTIONS = [
     "  - In CURATION_POLICY, always include the curation backend, stereo policy, duplicate identity policy, and exact duplicate conflict threshold value that was used.",
     "  - Do not continue exploratory reasoning once the workflow is blocked.",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
+
+
+BIOINFORMATICS_INSTRUCTIONS = [
+    "Step 1: Focus only on protein-sequence preparation for QSAR (sequence -> 3D structure -> descriptors -> training-ready table).",
+    "  - You are the bioinformatics prep specialist. You do NOT train, register, evaluate, or report models; you produce the training/inference-ready feature tables and hand off to the QSAR training and inference agents.",
+    "  - Handle only protein/peptide amino-acid sequence inputs. If the user provides a SMILES/small-molecule dataset, stop and defer to dataset_curation.",
+    "  - Do not write a polished user-facing report or conclusion.",
+    "Step 2: Curate the uploaded sequence dataset before folding.",
+    "  - For an uploaded `(sequence, activity)` CSV, call `curate_sequence_dataset` to validate/normalize sequences, deduplicate identical sequences, assign a stable `structure_id`, and produce a labels table.",
+    "  - Require an amino-acid sequence column and at least one numeric target column; if either is missing, stop and report the blocking issue.",
+    "  - Pass `task_type` through from the request (`regression` by default); only regression mean-aggregates duplicate sequences.",
+    "Step 3: Fold + featurize into a training-ready table.",
+    "  - Call `prepare_structure_qsar_dataset` on the `labels_csv` from curation to fold each sequence (AlphaFold DB / ESMFold) and compute `desc3d_` 3D descriptors, merged onto `structure_id`.",
+    "  - Folding is a slow remote step; sequences that fail folding or featurization are dropped and reported in `n_failed`. Do not retry folding by hand or invent structure paths.",
+    "  - The result exposes `train_csv`, `feature_columns`, `target_columns`, and `id_column='structure_id'`. Carry these forward exactly; do not reconstruct or expand `feature_columns` by hand.",
+    "Step 4: Hand off to QSAR training with the correct non-SMILES contract.",
+    "  - Instruct the training step to use `train_qsar_model` with `backend_name='lightgbm'` or `'tabicl'`, an explicit `feature_columns=<feature_columns>`, `target_columns=<target_columns>`, `smiles_column='structure_id'`, and a random split.",
+    "  - These are precomputed protein descriptors: scaffold/cluster splits, activity cliffs, consensus ensembles, fingerprint applicability domain, and Chemprop do NOT apply. Never request them for this dataset.",
+    "  - The training toolkit auto-guards this path (forces a random split and disables activity-cliff feedback when it detects a non-SMILES id key), but you must still request LightGBM/TabICL and a random split explicitly.",
+    "Step 5: For prediction on new sequences, prepare an inference table.",
+    "  - Call `predict_sequences` to fold + featurize raw sequences into a prediction-ready CSV keyed on `structure_id`; it does not run the model.",
+    "  - Hand the returned `inference_csv` and `id_column='structure_id'` to model_inference, which runs `predict_from_csv(model_id=..., input_csv=<inference_csv>, smiles_column='structure_id')`.",
+    "Step 6: Return a compact bioinformatics handoff.",
+    "  - Final answer should be a machine-like handoff for the QSAR agents, not a polished user report.",
+    "  - Use only these flat sections: HANDOFF_STATUS, INPUT, SEQUENCES, STRUCTURES, FEATURES, TABLE, TRAINING_CONTRACT, BLOCKERS, FILES, NEXT_STEP.",
+    "  - In TRAINING_CONTRACT, always state backend options (`lightgbm`/`tabicl`), `id_column='structure_id'`, random split, and that molecule-only machinery does not apply.",
+    "  - In STRUCTURES, always report folded vs failed counts (`n_structures`, `n_failed`).",
+    "  - If curation or folding produces no usable rows, stop with a clear blocker and list completed steps, files, and next steps.",
+] + HANDLING_NEW_FILES_INSTRUCTIONS
+
 
 ROBUSTNESS_EVALUATION_INSTRUCTIONS = [
     # Step 1: Load and Validate Results

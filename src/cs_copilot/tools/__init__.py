@@ -63,7 +63,11 @@ from .io.session_memory import SessionMemoryToolkit
 from .io.session_toolkit import SessionToolkit
 from .io.skill_toolkit import SkillToolkit
 from .reporting import QSARReportingToolkit
-from .structure import StructureFeatureToolkit, StructurePredictionToolkit
+from .structure import (
+    StructureFeatureToolkit,
+    StructurePredictionToolkit,
+    StructureQSARToolkit,
+)
 
 # Backwards compatibility alias
 from .io.utils import image_to_base64, safe_file_operation, validate_positive_int
@@ -102,6 +106,7 @@ __all__ = [
     "RobustnessAnalysisToolkit",
     "StructurePredictionToolkit",
     "StructureFeatureToolkit",
+    "StructureQSARToolkit",
     # Visualization functions
     "save_gtm_plot",
     "save_gtm_landscape_plot",

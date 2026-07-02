@@ -49,6 +49,62 @@ def _feature_columns_from_csv(path: str, target_columns: List[str]) -> List[str]
     return [column for column in columns if column not in excluded]
 
 
+def _has_smiles_signal(train_csv: str, smiles_column: str, sample_size: int = 64) -> bool:
+    """Return True when ``smiles_column`` holds parseable SMILES (a molecule signal).
+
+    Precomputed-feature training on protein/structure tables keys rows on a
+    non-SMILES id (e.g. ``structure_id``). Detecting the absence of any parseable
+    SMILES lets ``train_qsar_model`` disable molecule-only machinery (scaffold
+    split, activity cliffs) that would otherwise silently degenerate on such keys.
+    On any read ambiguity we assume a molecule signal to preserve legacy behavior.
+    """
+    if not smiles_column:
+        return False
+    try:
+        with S3.open(train_csv, "r") as fh:
+            frame = pd.read_csv(fh, nrows=sample_size)
+    except Exception:
+        return True
+    if smiles_column not in frame.columns:
+        return False
+    values = [str(value) for value in frame[smiles_column].dropna().tolist() if str(value).strip()]
+    if not values:
+        return False
+    from rdkit import Chem, RDLogger
+
+    RDLogger.DisableLog("rdApp.*")
+    return any(Chem.MolFromSmiles(value) is not None for value in values)
+
+
+def _force_random_split_strategy(strategy: Any) -> tuple[Dict[str, Any], bool]:
+    """Coerce a validation strategy to the random split family.
+
+    Molecule-only scaffold splits degenerate on a non-SMILES id key, so structure
+    QSAR runs must use a random (or feature-based) split. Returns the coerced
+    strategy dict plus a flag indicating whether a non-random split was replaced.
+    A ``None``/empty strategy is replaced with an explicit random holdout so the
+    default protocol's scaffold companion split is dropped too.
+    """
+    if strategy is None or (isinstance(strategy, str) and not strategy.strip()):
+        return {"type": "holdout", "split_family": "random"}, True
+    coerced: Any = strategy
+    if isinstance(strategy, str):
+        try:
+            coerced = json.loads(strategy)
+        except Exception:
+            return {"type": "holdout", "split_family": "random"}, True
+    if not isinstance(coerced, dict):
+        return {"type": "holdout", "split_family": "random"}, True
+    coerced = dict(coerced)
+    family = str(
+        coerced.get("split_family") or coerced.get("split_type") or "random"
+    ).strip().lower()
+    changed = family not in {"", "random"}
+    coerced["split_family"] = "random"
+    coerced.pop("split_type", None)
+    return coerced, changed
+
+
 def _hash_file(path: str) -> str:
     digest = hashlib.sha256()
     with S3.open(path, "rb") as fh:
@@ -1153,6 +1209,30 @@ class QSARTrainingToolkit(Toolkit):
             result.setdefault("representation_name", "molecular_graph")
             result["candidate_train_csv"] = train_csv
         elif normalized_backend in {"lightgbm", "tabicl"}:
+            structure_guardrails: Optional[Dict[str, Any]] = None
+            if normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
+                # Precomputed features keyed on a non-SMILES id (e.g. structure_id):
+                # scaffold splits degenerate and activity cliffs need SMILES
+                # fingerprints, so force a random split and disable cliff feedback.
+                coerced_strategy, split_changed = _force_random_split_strategy(
+                    requested_validation_strategy
+                )
+                requested_validation_strategy = coerced_strategy
+                structure_guardrails = {
+                    "no_smiles_signal": True,
+                    "id_column": smiles_column,
+                    "forced_random_split": bool(split_changed),
+                    "disabled_activity_cliffs": bool(activity_cliff_feedback),
+                    "note": (
+                        "Detected precomputed features with a non-SMILES id key "
+                        f"('{smiles_column}'). Forced a random split and disabled "
+                        "activity-cliff feedback: scaffold/cluster splits, activity "
+                        "cliffs, consensus ensembles and fingerprint applicability "
+                        "domain are molecule-only and do not apply to this dataset."
+                    ),
+                }
+                activity_cliff_feedback = False
+                activity_cliff_feedback_loops = 0
             if (
                 not representation_name
                 and not normalized_feature_columns
@@ -1252,6 +1332,8 @@ class QSARTrainingToolkit(Toolkit):
             result["feature_columns"] = list(normalized_feature_columns or [])
             result["feature_preparation"] = feature_preparation
             result["feature_preparation_durations"] = feature_preparation["durations"]
+            if structure_guardrails is not None:
+                result["structure_guardrails"] = structure_guardrails
         else:
             raise ValueError(
                 "Unsupported backend_name. Expected one of ['chemprop', 'lightgbm', 'tabicl']."

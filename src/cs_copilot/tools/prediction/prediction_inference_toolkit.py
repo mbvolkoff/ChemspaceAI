@@ -52,6 +52,24 @@ class PredictionInferenceToolkit(Toolkit):
             raise ValueError(f"Unsupported prediction backend: {backend_name}")
         return backend
 
+    @staticmethod
+    def _model_feature_columns(record: Any) -> List[str]:
+        profile = getattr(record, "inference_profile", None) or {}
+        columns = profile.get("feature_columns")
+        return [str(column) for column in columns] if isinstance(columns, list) else []
+
+    @classmethod
+    def _is_precomputed_feature_model(cls, record: Any) -> bool:
+        """True for models trained on precomputed features (e.g. structure QSAR).
+
+        Such models key rows on a non-SMILES id (``structure_id``) and consume the
+        feature columns directly, so SMILES resolution/standardization must be
+        skipped at inference. Detected from the stored representation name.
+        """
+        profile = getattr(record, "inference_profile", None) or {}
+        representation = str(profile.get("representation_name") or "").strip().lower()
+        return "precomputed" in representation
+
     def predict_from_csv(
         self,
         model_id: str,
@@ -76,11 +94,32 @@ class PredictionInferenceToolkit(Toolkit):
                 source_df = pd.read_csv(fh)
 
         df = source_df.copy()
-        smiles_found = resolve_smiles_column_name(df, smiles_column)
-        df = standardize_smiles_column(df, smiles_found)
-        if smiles_found != "smiles":
-            df["smiles"] = df[smiles_found]
-            df = df.drop(columns=[smiles_found])
+        skip_smiles = False
+        model_feature_columns = self._model_feature_columns(record)
+        if self._is_precomputed_feature_model(record) and model_feature_columns:
+            missing_features = [
+                column for column in model_feature_columns if column not in df.columns
+            ]
+            if missing_features:
+                raise ValueError(
+                    f"Model '{model_id}' expects precomputed feature columns that are "
+                    f"missing from the input CSV: {missing_features[:20]}"
+                    + (
+                        f" (+{len(missing_features) - 20} more)"
+                        if len(missing_features) > 20
+                        else ""
+                    )
+                )
+            # Precomputed / structure model: features are present and keyed on a
+            # non-SMILES id column, so skip SMILES resolution/standardization.
+            skip_smiles = True
+
+        if not skip_smiles:
+            smiles_found = resolve_smiles_column_name(df, smiles_column)
+            df = standardize_smiles_column(df, smiles_found)
+            if smiles_found != "smiles":
+                df["smiles"] = df[smiles_found]
+                df = df.drop(columns=[smiles_found])
 
         local_input = (Path(".files") / "prediction_inputs" / f"{model_id}_input.csv").resolve()
         local_input.parent.mkdir(parents=True, exist_ok=True)
@@ -143,6 +182,9 @@ class PredictionInferenceToolkit(Toolkit):
         result["preview_columns"] = preview_columns
         result["preview"] = preview
         result["num_rows"] = num_rows
+        if skip_smiles:
+            result["input_mode"] = "precomputed_features"
+            result["id_column"] = smiles_column
         return result
 
     def predict_from_smiles(

@@ -225,6 +225,7 @@ def get_qsar_agent_team(
 
     agents_config: List[Tuple[str, str]] = [
         ("dataset_curation", "Dataset Curation"),
+        ("bioinformatics", "Bioinformatics"),
         ("qsar_training", "QSAR Training"),
         ("model_registry", "Model Registry"),
         ("model_inference", "Model Inference"),
@@ -265,15 +266,17 @@ def get_qsar_agent_team(
         enable_agentic_state=True,
         description=(
             "You are the isolated coordinator of a dedicated QSAR sub-system. "
-            "You may only orchestrate Dataset Curation, QSAR Training, Model Registry, "
-            "Model Inference, and QSAR Report."
+            "You may only orchestrate Dataset Curation, Bioinformatics, QSAR Training, "
+            "Model Registry, Model Inference, and QSAR Report."
         ),
         instructions=[
             "You coordinate only the isolated QSAR agents in this team.",
             "Never route work to non-QSAR agents.",
             "For curation-only requests, orchestrate: dataset_curation -> qsar_report.",
-            "For training requests, orchestrate: dataset_curation -> qsar_training, then route directly to qsar_report when qsar_training already completed register_model + persist_registered_model. Use model_registry after training only when persistence is still missing, blocked, or explicitly requested by the user.",
-            "For prediction requests on existing models, orchestrate: model_inference -> qsar_report.",
+            "For small-molecule (SMILES) training requests, orchestrate: dataset_curation -> qsar_training, then route directly to qsar_report when qsar_training already completed register_model + persist_registered_model. Use model_registry after training only when persistence is still missing, blocked, or explicitly requested by the user.",
+            "For protein/peptide sequence QSAR requests (input is amino-acid sequences, e.g. antibodies), orchestrate: bioinformatics -> qsar_training -> qsar_report. The bioinformatics agent curates sequences, folds them, and produces the training-ready desc3d_ table keyed on structure_id; qsar_training then trains LightGBM/TabICL on it with a random split.",
+            "For prediction requests on existing small-molecule (SMILES) models, orchestrate: model_inference -> qsar_report.",
+            "For prediction requests on protein/sequence models (structure QSAR), orchestrate: bioinformatics -> model_inference -> qsar_report. The bioinformatics agent folds + featurizes the new sequences into a prediction-ready table keyed on structure_id, which model_inference consumes with smiles_column='structure_id'.",
             "For QSAR backend/capability inventory, catalog listing, model recommendation, model summary, model comparison, or existing ensemble summary requests, orchestrate: model_registry -> qsar_report.",
             "For explicit post-prediction LaTeX export requests, including the standalone shortcut token `latex` with optional `@`, orchestrate `model_inference` only.",
             "Before routing, determine REPORT_LANGUAGE from the latest user message and include it in every handoff.",

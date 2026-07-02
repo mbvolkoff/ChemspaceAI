@@ -12,6 +12,10 @@ from .structure_prediction_toolkit import (
     StructurePredictionError,
     StructurePredictionToolkit,
 )
+from .structure_qsar_toolkit import (
+    StructureQSARError,
+    StructureQSARToolkit,
+)
 
 __all__ = [
     "StructurePredictionToolkit",
@@ -20,4 +24,6 @@ __all__ = [
     "StructureFeatureToolkit",
     "StructureFeatureError",
     "StructureFeatures",
+    "StructureQSARToolkit",
+    "StructureQSARError",
 ]
