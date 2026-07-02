@@ -2,6 +2,11 @@
 # coding: utf-8
 """Structure prediction tools (sequence -> 3D structure via remote APIs)."""
 
+from .structure_feature_toolkit import (
+    StructureFeatureError,
+    StructureFeatures,
+    StructureFeatureToolkit,
+)
 from .structure_prediction_toolkit import (
     StructurePrediction,
     StructurePredictionError,
@@ -12,4 +17,7 @@ __all__ = [
     "StructurePredictionToolkit",
     "StructurePredictionError",
     "StructurePrediction",
+    "StructureFeatureToolkit",
+    "StructureFeatureError",
+    "StructureFeatures",
 ]

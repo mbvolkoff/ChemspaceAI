@@ -86,6 +86,10 @@ mcp = [
 synplanner = [
     "SynPlanner>=1.2.1",
 ]
+structure = [
+    "freesasa>=2.2.1",
+    "biotite>=1.0.1",
+]
 prediction = [
     "chemprop>=2.2.0",
     "lightgbm>=4.5.0",
