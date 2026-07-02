@@ -75,10 +75,19 @@ def test_run_training_worker_reads_result_json(tmp_path, monkeypatch):
     assert "worker_duration_seconds" in result
 
 
+def _write_minimal_train_csv(path: Path) -> None:
+    path.write_text(
+        "smiles,Y,feat_a\n"
+        + "\n".join(f"CCO,{idx / 10.0},{idx}" for idx in range(12))
+    )
+
+
 def test_train_tabicl_model_wraps_worker_errors(tmp_path, monkeypatch):
     toolkit = TabICLToolkit()
     agent = _fake_agent()
     output_dir = tmp_path / "training_output"
+    train_csv = tmp_path / "dataset.csv"
+    _write_minimal_train_csv(train_csv)
 
     monkeypatch.setattr(
         toolkit,
@@ -88,7 +97,7 @@ def test_train_tabicl_model_wraps_worker_errors(tmp_path, monkeypatch):
 
     with pytest.raises(PredictionExecutionError, match="worker exploded"):
         toolkit.train_tabicl_model(
-            train_csv=str(tmp_path / "dataset.csv"),
+            train_csv=str(train_csv),
             task_type="regression",
             output_dir=str(output_dir),
             target_columns=["Y"],
@@ -103,6 +112,8 @@ def test_train_tabicl_model_syncs_training_runs_from_worker_result(tmp_path, mon
     toolkit = TabICLToolkit()
     agent = _fake_agent()
     output_dir = tmp_path / "training_output"
+    train_csv = tmp_path / "dataset.csv"
+    _write_minimal_train_csv(train_csv)
 
     monkeypatch.setattr(
         toolkit,
@@ -177,7 +188,7 @@ def test_train_tabicl_model_syncs_training_runs_from_worker_result(tmp_path, mon
     )
 
     result = toolkit.train_tabicl_model(
-        train_csv=str(tmp_path / "dataset.csv"),
+        train_csv=str(train_csv),
         task_type="regression",
         output_dir=str(output_dir),
         target_columns=["Y"],
@@ -192,3 +203,217 @@ def test_train_tabicl_model_syncs_training_runs_from_worker_result(tmp_path, mon
     assert captured_job_payload["extra_args"]["validation_protocol"] == "standard_qsar"
     assert training_runs[0]["split_runs"][0]["label"] == "random"
     assert training_runs[0]["seed_policy"]["model_seed"] == 42
+
+
+def test_tabicl_checkpoint_config_defaults_to_auto_download(tmp_path):
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    backend = TabICLBackend()
+    cfg = backend._resolve_checkpoint_config(
+        {"checkpoint_dir": str(tmp_path / "checkpoints")}
+    )
+
+    assert cfg["allow_auto_download"] is True
+    assert cfg["checkpoint_path"] == (
+        tmp_path / "checkpoints" / "tabicl-regressor-v2-20260212.ckpt"
+    ).resolve()
+    assert cfg["checkpoint_path"].exists() is False
+
+
+def test_tabicl_train_model_allows_missing_checkpoint_when_auto_download_enabled(
+    tmp_path, monkeypatch
+):
+    from cs_copilot.tools.prediction.backend import PredictionTaskSpec
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    train_csv = tmp_path / "train.csv"
+    train_csv.write_text(
+        "sequence_id,feat_a,Y\n"
+        + "\n".join(f"seq_{idx:04d},{idx},{idx / 10.0}" for idx in range(12))
+    )
+    captured: dict[str, object] = {}
+
+    class FakeRegressor:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def fit(self, X, y):
+            return self
+
+        def predict(self, X):
+            return [0.0] * len(X)
+
+        def save(self, path, **kwargs):
+            Path(path).write_bytes(b"fake")
+
+    backend = TabICLBackend()
+    monkeypatch.setattr(backend, "is_available", lambda: True)
+    monkeypatch.setattr(backend, "_import_tabicl_regressor", lambda: FakeRegressor)
+
+    result = backend.train_model(
+        train_csv=str(train_csv),
+        output_dir=str(tmp_path / "out"),
+        task=PredictionTaskSpec(
+            task_type="regression",
+            smiles_columns=["sequence_id"],
+            target_columns=["Y"],
+        ),
+        extra_args={
+            "checkpoint_dir": str(tmp_path / "checkpoints"),
+            "feature_columns": ["feat_a"],
+        },
+    )
+
+    assert captured["allow_auto_download"] is True
+    assert result["model_path"].endswith("tabicl_model.pkl")
+
+
+def test_tabicl_train_model_drops_all_nan_feature_columns(tmp_path, monkeypatch):
+    from cs_copilot.tools.prediction.backend import PredictionTaskSpec
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    # feat_empty is entirely blank (all-NaN). Left in place it would trigger
+    # TabICL's SHAP feature-mask path in predict() and raise an opaque
+    # "boolean index did not match indexed array" IndexError. The backend must
+    # drop it before training instead.
+    train_csv = tmp_path / "train.csv"
+    train_csv.write_text(
+        "sequence_id,feat_a,feat_empty,Y\n"
+        + "\n".join(f"seq_{idx:04d},{idx},,{idx / 10.0}" for idx in range(12))
+    )
+
+    seen: dict[str, object] = {}
+
+    class FakeRegressor:
+        def __init__(self, **kwargs):
+            pass
+
+        def fit(self, X, y):
+            seen["fit_columns"] = list(X.columns)
+            return self
+
+        def predict(self, X):
+            seen["predict_columns"] = list(X.columns)
+            return [0.0] * len(X)
+
+        def save(self, path, **kwargs):
+            Path(path).write_bytes(b"fake")
+
+    backend = TabICLBackend()
+    monkeypatch.setattr(backend, "is_available", lambda: True)
+    monkeypatch.setattr(backend, "_import_tabicl_regressor", lambda: FakeRegressor)
+
+    result = backend.train_model(
+        train_csv=str(train_csv),
+        output_dir=str(tmp_path / "out"),
+        task=PredictionTaskSpec(
+            task_type="regression",
+            smiles_columns=["sequence_id"],
+            target_columns=["Y"],
+        ),
+        extra_args={
+            "checkpoint_dir": str(tmp_path / "checkpoints"),
+            "feature_columns": ["feat_a", "feat_empty"],
+        },
+    )
+
+    assert result["feature_columns"] == ["feat_a"]
+    assert result["feature_count"] == 1
+    assert "feat_empty" not in seen["fit_columns"]
+    assert "feat_empty" not in seen["predict_columns"]
+
+
+def test_tabicl_train_model_errors_when_all_features_empty(tmp_path, monkeypatch):
+    from cs_copilot.tools.prediction.backend import (
+        InvalidPredictionInputError,
+        PredictionTaskSpec,
+    )
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    train_csv = tmp_path / "train.csv"
+    train_csv.write_text(
+        "sequence_id,feat_a,Y\n"
+        + "\n".join(f"seq_{idx:04d},,{idx / 10.0}" for idx in range(12))
+    )
+
+    class FakeRegressor:
+        def __init__(self, **kwargs):
+            pass
+
+        def fit(self, X, y):
+            return self
+
+        def predict(self, X):
+            return [0.0] * len(X)
+
+        def save(self, path, **kwargs):
+            Path(path).write_bytes(b"fake")
+
+    backend = TabICLBackend()
+    monkeypatch.setattr(backend, "is_available", lambda: True)
+    monkeypatch.setattr(backend, "_import_tabicl_regressor", lambda: FakeRegressor)
+
+    with pytest.raises(InvalidPredictionInputError, match="entirely empty"):
+        backend.train_model(
+            train_csv=str(train_csv),
+            output_dir=str(tmp_path / "out"),
+            task=PredictionTaskSpec(
+                task_type="regression",
+                smiles_columns=["sequence_id"],
+                target_columns=["Y"],
+            ),
+            extra_args={
+                "checkpoint_dir": str(tmp_path / "checkpoints"),
+                "feature_columns": ["feat_a"],
+            },
+        )
+
+
+def test_tabicl_predict_fills_all_nan_feature_columns(tmp_path, monkeypatch):
+    from cs_copilot.tools.prediction import tabicl_backend as backend_module
+    from cs_copilot.tools.prediction.backend import (
+        PredictionModelRecord,
+        PredictionTaskSpec,
+    )
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    model_path = tmp_path / "tabicl_model.pkl"
+    model_path.write_bytes(b"fake")
+
+    # feat_empty is entirely blank in the inference input. It cannot be dropped
+    # (the model was fit on this exact feature space), so the backend must fill
+    # it with 0.0 rather than let TabICL's broken feature-mask path fire.
+    input_csv = tmp_path / "input.csv"
+    input_csv.write_text(
+        "smiles,feat_a,feat_empty\n" + "\n".join(f"C{idx},{idx}," for idx in range(5))
+    )
+
+    seen: dict[str, object] = {}
+
+    class FakeEstimator:
+        def predict(self, X):
+            seen["columns"] = list(X.columns)
+            seen["feat_empty_values"] = X["feat_empty"].tolist()
+            return [0.0] * len(X)
+
+    monkeypatch.setattr(backend_module.pickle, "load", lambda fh: FakeEstimator())
+
+    backend = TabICLBackend()
+    record = PredictionModelRecord(
+        model_id="m",
+        backend_name="tabicl",
+        model_path=str(model_path),
+        task=PredictionTaskSpec(task_type="regression", target_columns=["Y"]),
+        inference_profile={"feature_columns": ["feat_a", "feat_empty"]},
+    )
+
+    result = backend.predict_from_csv(
+        input_csv=str(input_csv),
+        model_record=record,
+        preds_path=str(tmp_path / "preds.csv"),
+    )
+
+    # The empty column is preserved (feature space intact) but filled with 0.0.
+    assert seen["columns"] == ["feat_a", "feat_empty"]
+    assert seen["feat_empty_values"] == [0.0] * 5
+    assert result["feature_columns"] == ["feat_a", "feat_empty"]

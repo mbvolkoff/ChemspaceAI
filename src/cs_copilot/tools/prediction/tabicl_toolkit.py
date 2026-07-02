@@ -263,6 +263,7 @@ class TabICLToolkit(Toolkit):
                     "RDKit basic representations are legacy-only and require explicit user override.",
                     "If the user explicitly requests a representation, that override should win.",
                     "The `.ckpt` checkpoint is a backend resource, not a trained model artifact.",
+                    "If the checkpoint is missing locally, TabICL auto-downloads it from Hugging Face Hub (jingang/TabICL) on first training run.",
                     "`validate_tabicl_model_path` is intended for saved trained models such as `.pkl`.",
                 ],
             }

@@ -112,6 +112,8 @@ class TabICLBackend(PredictionBackend):
                 "default_checkpoint_version": DEFAULT_TABICL_REGRESSOR_CHECKPOINT,
                 "default_checkpoint_path": str(checkpoint_path),
                 "default_checkpoint_present": checkpoint_path.exists(),
+                "allow_auto_download_default": True,
+                "checkpoint_hub_repo": "jingang/TabICL",
             },
         )
 
@@ -142,7 +144,7 @@ class TabICLBackend(PredictionBackend):
         ).expanduser()
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
         checkpoint_path = checkpoint_dir / checkpoint_version
-        allow_auto_download = bool(extra_args.get("allow_auto_download", False))
+        allow_auto_download = bool(extra_args.get("allow_auto_download", True))
         return {
             "checkpoint_version": checkpoint_version,
             "checkpoint_dir": checkpoint_dir.resolve(),
@@ -341,6 +343,21 @@ class TabICLBackend(PredictionBackend):
             )
 
         X = df[feature_columns].copy()
+        # An entirely-NaN feature column in the inference input would trip the same
+        # broken SHAP feature-mask path in TabICL's predict() that the training
+        # guard avoids (see train_model). Unlike training we cannot drop the column
+        # here -- the estimator was fit on this exact feature space -- so fill
+        # fully-empty columns with 0.0, mirroring TabICL's own masked-column fill
+        # (``X[:, feature_mask] = 0.0``) while bypassing the buggy remapping.
+        empty_feature_columns = [column for column in feature_columns if X[column].isna().all()]
+        if empty_feature_columns:
+            logger.warning(
+                "TabICL prediction input has %d entirely empty feature column(s); "
+                "filling with 0.0 to preserve the model's feature space: %s",
+                len(empty_feature_columns),
+                empty_feature_columns,
+            )
+            X[empty_feature_columns] = X[empty_feature_columns].fillna(0.0)
         try:
             y_pred = estimator.predict(X)
         except Exception as exc:
@@ -374,10 +391,13 @@ class TabICLBackend(PredictionBackend):
 
         sanitized_args = self._sanitize_train_extra_args(extra_args)
         checkpoint_cfg = self._resolve_checkpoint_config(sanitized_args)
-        if not checkpoint_cfg["checkpoint_path"].exists():
+        if not checkpoint_cfg["checkpoint_path"].exists() and not checkpoint_cfg[
+            "allow_auto_download"
+        ]:
             raise InvalidPredictionInputError(
                 "TabICL checkpoint not found at the expected persistent path: "
-                f"{checkpoint_cfg['checkpoint_path']}. Provision this checkpoint before training."
+                f"{checkpoint_cfg['checkpoint_path']}. Provision this checkpoint before training "
+                "or pass allow_auto_download=True to download it from Hugging Face Hub."
             )
         split_sizes = _coerce_split_sizes(sanitized_args.pop("split_sizes", None))
         split_payload = sanitized_args.pop("split_payload", None)
@@ -435,6 +455,36 @@ class TabICLBackend(PredictionBackend):
         train_df = working.iloc[train_indices].reset_index(drop=True)
         val_df = working.iloc[val_indices].reset_index(drop=True)
         test_df = working.iloc[test_indices].reset_index(drop=True)
+
+        # TabICL's predict() treats fully-empty (all-NaN) feature columns as
+        # SHAP-style masked features and takes an internal code path that assumes
+        # the raw and encoded feature spaces have identical width. When a numeric
+        # feature column is entirely NaN within a split, that assumption breaks
+        # and TabICL raises an opaque "boolean index did not match indexed array"
+        # IndexError from ensemble_generator_.transform(). Drop such columns up
+        # front so the mask path is never triggered and the train/val/test feature
+        # spaces stay identical and non-empty.
+        empty_feature_columns = [
+            column
+            for column in feature_columns
+            if train_df[column].isna().all()
+            or val_df[column].isna().all()
+            or test_df[column].isna().all()
+        ]
+        if empty_feature_columns:
+            logger.warning(
+                "Dropping %d feature column(s) that are entirely empty within a "
+                "train/val/test split before TabICL training: %s",
+                len(empty_feature_columns),
+                empty_feature_columns,
+            )
+            dropped = set(empty_feature_columns)
+            feature_columns = [c for c in feature_columns if c not in dropped]
+            if not feature_columns:
+                raise InvalidPredictionInputError(
+                    "All TabICL feature columns are entirely empty within at least "
+                    "one train/val/test split; no usable numeric features remain."
+                )
 
         X_train = train_df[feature_columns].copy()
         y_train = train_df[target_column].astype(float).copy()
