@@ -34,16 +34,16 @@ from .qsar_training_policy import (
     summarize_training_durations,
 )
 from .qsar_validation_strategy import resolve_validation_strategy
-from .tabular_representations import (
-    AUTOMATIC_TABULAR_REPRESENTATION_NAMES,
-    LEGACY_TABULAR_REPRESENTATION_NAMES,
-)
 from .session_state import (
     bundle_artifacts,
     discover_curation_artifacts_near_dataset,
     get_prediction_state,
     latest_curation_artifacts,
     write_active_training_marker,
+)
+from .tabular_representations import (
+    AUTOMATIC_TABULAR_REPRESENTATION_NAMES,
+    LEGACY_TABULAR_REPRESENTATION_NAMES,
 )
 from .training_orchestration import (
     apply_training_profile,

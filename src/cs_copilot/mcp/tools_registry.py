@@ -16,6 +16,7 @@ from .tool_adapter import ToolSpec
 from .tool_specs import (
     chembl,
     chemistry,
+    desc1d,
     design,
     gtm,
     llm,
@@ -25,7 +26,6 @@ from .tool_specs import (
     session,
     skills,
     structure,
-    desc1d,
     synplanner,
     workflow,
 )

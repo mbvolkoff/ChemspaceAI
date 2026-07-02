@@ -148,7 +148,7 @@ def resolve_seed_policy(
     split_seeds = run_seeds[: len(templates)]
     model_seed = run_seeds[-1]
     split_runs: List[Dict[str, Any]] = []
-    for template, seed in zip(templates, split_seeds):
+    for template, seed in zip(templates, split_seeds, strict=False):
         split_runs.append(
             {
                 "label": _label_split(template, seed),

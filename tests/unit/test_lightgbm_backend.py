@@ -3,8 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from cs_copilot.tools.prediction.backend import InvalidPredictionInputError, PredictionTaskSpec
 import cs_copilot.tools.prediction.lightgbm_backend as lightgbm_backend_module
+from cs_copilot.tools.prediction.backend import InvalidPredictionInputError, PredictionTaskSpec
 from cs_copilot.tools.prediction.lightgbm_backend import LightGBMBackend
 
 

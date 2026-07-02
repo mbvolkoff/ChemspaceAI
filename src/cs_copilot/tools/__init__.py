@@ -21,8 +21,8 @@ Main Classes and Functions:
 """
 
 # Analysis toolkits
-from .analysis import RobustnessAnalysisToolkit
 from .activity_cliffs import ActivityCliffToolkit
+from .analysis import RobustnessAnalysisToolkit
 from .chemistry import (
     AutoencoderToolkit,
     BaseChemistryToolkit,
@@ -31,10 +31,18 @@ from .chemistry import (
     PeptideDesignerToolkit,
     SynPlannerToolkit,
 )
+
+# GTM Toolkit
+from .chemography.gtm import GTMToolkit
+from .chemography.gtm_operations import save_gtm_landscape_plot, save_gtm_plot
+from .constants import *  # noqa: F403
 from .curation import DatasetCurationToolkit
+
+# ChEMBL toolkit now accessed via ChemblToolkit class
+from .databases.chembl import ChemblToolkit
 from .features import (
-    MolecularFeatureToolkit,
     Desc1DSequenceFeatureToolkit,
+    MolecularFeatureToolkit,
     desc1d_basic_sequence_features,
     desc1d_build_sequence_feature_matrix,
     desc1d_cdr_physchem_features,
@@ -42,28 +50,6 @@ from .features import (
     desc1d_extract_biophi_cdrs,
     desc1d_isidaseq_features,
 )
-from .prediction import (
-    BenchmarkToolkit,
-    CatalogRecommendation,
-    ChempropBackend,
-    EnsembleBackend,
-    EnsembleToolkit,
-    LightGBMBackend,
-    PredictionInferenceToolkit,
-    PredictionModelCatalog,
-    ModelRegistryToolkit,
-    QSARTrainingToolkit,
-    TabICLBackend,
-    build_default_prediction_backends,
-)
-
-# GTM Toolkit
-from .chemography.gtm import GTMToolkit
-from .chemography.gtm_operations import save_gtm_landscape_plot, save_gtm_plot
-from .constants import *  # noqa: F403
-
-# ChEMBL toolkit now accessed via ChemblToolkit class
-from .databases.chembl import ChemblToolkit
 
 # Import all the main classes and functions for the public API
 from .io.pointer_pandas_tools import PointerPandasTools
@@ -71,15 +57,29 @@ from .io.report_export import save_markdown_report, save_rich_report
 from .io.session_memory import SessionMemoryToolkit
 from .io.session_toolkit import SessionToolkit
 from .io.skill_toolkit import SkillToolkit
+
+# Backwards compatibility alias
+from .io.utils import image_to_base64, safe_file_operation, validate_positive_int
+from .prediction import (
+    BenchmarkToolkit,
+    CatalogRecommendation,
+    ChempropBackend,
+    EnsembleBackend,
+    EnsembleToolkit,
+    LightGBMBackend,
+    ModelRegistryToolkit,
+    PredictionInferenceToolkit,
+    PredictionModelCatalog,
+    QSARTrainingToolkit,
+    TabICLBackend,
+    build_default_prediction_backends,
+)
 from .reporting import QSARReportingToolkit
 from .structure import (
     StructureFeatureToolkit,
     StructurePredictionToolkit,
     StructureQSARToolkit,
 )
-
-# Backwards compatibility alias
-from .io.utils import image_to_base64, safe_file_operation, validate_positive_int
 
 # Define what gets exported when using "from cs_copilot.tools import *"
 __all__ = [

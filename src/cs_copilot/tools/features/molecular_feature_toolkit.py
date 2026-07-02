@@ -69,7 +69,7 @@ _BASIC_RDKIT_DESCRIPTOR_FUNCS = {
     "FractionCSP3": Descriptors.FractionCSP3,
 }
 
-_ALL_RDKIT_DESCRIPTOR_FUNCS = {name: func for name, func in Descriptors._descList}
+_ALL_RDKIT_DESCRIPTOR_FUNCS = dict(Descriptors._descList)
 
 
 def _resolve_rdkit_descriptor_funcs(descriptor_set: str) -> Dict[str, Any]:

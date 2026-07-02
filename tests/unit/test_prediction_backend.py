@@ -6,25 +6,25 @@ from zipfile import ZipFile
 import pandas as pd
 import pytest
 
+import cs_copilot.tools.prediction.catalog as catalog_module
+import cs_copilot.tools.prediction.model_registry_toolkit as registry_module
 from cs_copilot.tools.prediction.backend import (
     InvalidPredictionInputError,
     PredictionModelRecord,
     PredictionTaskSpec,
 )
-import cs_copilot.tools.prediction.catalog as catalog_module
-import cs_copilot.tools.prediction.model_registry_toolkit as registry_module
-from cs_copilot.tools.prediction.chemprop_backend import ChempropBackend
-from cs_copilot.tools.prediction.chemprop_toolkit import ChempropToolkit
-from cs_copilot.tools.prediction.backend_factory import build_default_prediction_backends
-from cs_copilot.tools.prediction.catalog import PredictionModelCatalog
-from cs_copilot.tools.prediction.model_registry_toolkit import ModelRegistryToolkit
-from cs_copilot.tools.prediction.qsar_training_toolkit import QSARTrainingToolkit
 from cs_copilot.tools.prediction.backend_capabilities import (
     backend_requires_feature_preparation,
     backend_supports_component_orchestration,
     describe_backend_capabilities,
     get_backend_capabilities,
 )
+from cs_copilot.tools.prediction.backend_factory import build_default_prediction_backends
+from cs_copilot.tools.prediction.catalog import PredictionModelCatalog
+from cs_copilot.tools.prediction.chemprop_backend import ChempropBackend
+from cs_copilot.tools.prediction.chemprop_toolkit import ChempropToolkit
+from cs_copilot.tools.prediction.model_registry_toolkit import ModelRegistryToolkit
+from cs_copilot.tools.prediction.qsar_training_toolkit import QSARTrainingToolkit
 from cs_copilot.tools.prediction.session_state import (
     bundle_artifacts,
     discover_curation_artifacts_near_dataset,

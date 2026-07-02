@@ -384,7 +384,12 @@ def _plot_score_histogram(
         ha="right",
         va="top",
         fontsize=9,
-        bbox=dict(boxstyle="round,pad=0.28", facecolor="white", alpha=0.88, edgecolor="#d0d0d0"),
+        bbox={
+            "boxstyle": "round,pad=0.28",
+            "facecolor": "white",
+            "alpha": 0.88,
+            "edgecolor": "#d0d0d0",
+        },
     )
 
     ax_zoom = axes[1]
@@ -438,7 +443,7 @@ def _plot_tier_distribution(annotated: pd.DataFrame, output_path: Path) -> Optio
     labels = ["low", "medium", "high"]
     values = [counts[label] for label in labels]
     bars = ax.bar(labels, values, color=[ACTIVITY_CLIFF_COLORS[label] for label in labels])
-    for bar, value in zip(bars, values):
+    for bar, value in zip(bars, values, strict=False):
         ax.text(
             bar.get_x() + bar.get_width() / 2,
             bar.get_height() + max(values + [1]) * 0.03,
@@ -1008,9 +1013,12 @@ def _draw_variant_parity(
             va="bottom",
             fontsize=8,
             color="#2f6f4e",
-            bbox=dict(
-                boxstyle="round,pad=0.25", facecolor="#d8eadf", alpha=0.85, edgecolor="#9fceb3"
-            ),
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": "#d8eadf",
+                "alpha": 0.85,
+                "edgecolor": "#9fceb3",
+            },
         )
     ax.set_xlabel("Observed")
     ax.set_ylabel("Predicted" if show_ylabel else "")
@@ -1040,7 +1048,12 @@ def _draw_variant_parity(
         ha="left",
         va="top",
         fontsize=metrics_fontsize,
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.85, edgecolor="#cccccc"),
+        bbox={
+            "boxstyle": "round,pad=0.3",
+            "facecolor": "white",
+            "alpha": 0.85,
+            "edgecolor": "#cccccc",
+        },
     )
     ax.grid(alpha=0.2, linestyle="--")
     if show_legend:
@@ -1131,7 +1144,9 @@ def _plot_variant_parity_grid(
         1, len(frames), figsize=(4.9 * len(frames), 4.8), sharex=True, sharey=True
     )
     axes_array = np.atleast_1d(axes)
-    for idx, (ax, (variant_id, label, removed_tiers, frame)) in enumerate(zip(axes_array, frames)):
+    for idx, (ax, (variant_id, label, removed_tiers, frame)) in enumerate(
+        zip(axes_array, frames, strict=False)
+    ):
         retained_tiers = {"low", "medium", "high"} - set(removed_tiers)
         _draw_variant_parity(
             ax,

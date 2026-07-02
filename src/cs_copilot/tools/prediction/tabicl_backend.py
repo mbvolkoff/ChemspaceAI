@@ -6,6 +6,8 @@ TabICLv2 backend adapter for tabular QSAR workflows.
 
 from __future__ import annotations
 
+import ctypes
+import gc
 import importlib.metadata
 import importlib.util
 import json
@@ -14,8 +16,6 @@ import math
 import pickle
 import shutil
 import threading
-import gc
-import ctypes
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -502,9 +502,9 @@ class TabICLBackend(PredictionBackend):
                 "elapsed_seconds": round((project_now() - started_at).total_seconds(), 3),
                 "target_column": target_column,
                 "feature_count": len(feature_columns),
-                "train_rows": int(len(train_df)),
-                "val_rows": int(len(val_df)),
-                "test_rows": int(len(test_df)),
+                "train_rows": len(train_indices),
+                "val_rows": len(val_indices),
+                "test_rows": len(test_indices),
             }
             if heartbeat_path is not None:
                 heartbeat_path.parent.mkdir(parents=True, exist_ok=True)

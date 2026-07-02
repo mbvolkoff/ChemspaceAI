@@ -4,7 +4,6 @@
 Feature-generation toolkits for molecular and tabular modeling workflows.
 """
 
-from .molecular_feature_toolkit import MolecularFeatureToolkit
 from .desc1d_sequence_feature_toolkit import (
     Desc1DSequenceFeatureToolkit,
     desc1d_basic_sequence_features,
@@ -14,6 +13,7 @@ from .desc1d_sequence_feature_toolkit import (
     desc1d_extract_biophi_cdrs,
     desc1d_isidaseq_features,
 )
+from .molecular_feature_toolkit import MolecularFeatureToolkit
 
 __all__ = [
     "MolecularFeatureToolkit",

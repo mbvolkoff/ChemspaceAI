@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from cs_copilot.tools.prediction.backend import PredictionModelRecord, PredictionTaskSpec
 from cs_copilot.tools.prediction.catalog import PredictionModelCatalog
 

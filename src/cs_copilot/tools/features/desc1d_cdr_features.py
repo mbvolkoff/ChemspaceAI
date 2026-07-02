@@ -9,8 +9,8 @@ import pandas as pd
 from .desc1d_sequence import (
     AA_ORDER,
     AROMATIC,
-    CHARGED,
     CDR_PATCH_WINDOWS,
+    CHARGED,
     HIC_RESIDUE,
     HYDROPHOBIC,
     KYTE_DOOLITTLE,

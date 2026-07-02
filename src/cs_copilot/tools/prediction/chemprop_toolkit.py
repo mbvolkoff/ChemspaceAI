@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-import torch
 from agno.agent import Agent
 from agno.tools.toolkit import Toolkit
 
@@ -28,8 +27,6 @@ from .backend import PredictionTaskSpec
 from .chemprop_adapter import materialize_chemprop_inputs
 from .chemprop_backend import ChempropBackend
 from .qsar_training_policy import (
-    QSAR_HARDEST_SPLIT_R2_MIN,
-    QSAR_RANDOM_STABILITY_R2_STD_MAX,
     assess_protocol_results,
     describe_compute_environment,
     project_now,

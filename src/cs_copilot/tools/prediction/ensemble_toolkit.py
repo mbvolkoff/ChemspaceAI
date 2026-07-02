@@ -530,7 +530,7 @@ class EnsembleToolkit(Toolkit):
 
         components = [
             self._component_payload(record, evidence)
-            for record, evidence in zip(selected, selected_evidence)
+            for record, evidence in zip(selected, selected_evidence, strict=False)
         ]
         ensemble_payload = {
             "schema_version": 1,

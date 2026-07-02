@@ -97,7 +97,12 @@ def _plot_target_distribution(values: pd.Series, output_path: Path) -> None:
         ha="right",
         va="top",
         fontsize=9,
-        bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.85, edgecolor="#cccccc"),
+        bbox={
+            "boxstyle": "round,pad=0.25",
+            "facecolor": "white",
+            "alpha": 0.85,
+            "edgecolor": "#cccccc",
+        },
     )
     ax.text(
         0.98,
@@ -237,7 +242,12 @@ def _plot_parity(
             va="top",
             ha="left",
             fontsize=9,
-            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.85, edgecolor="#cccccc"),
+            bbox={
+                "boxstyle": "round,pad=0.3",
+                "facecolor": "white",
+                "alpha": 0.85,
+                "edgecolor": "#cccccc",
+            },
         )
     ax.grid(alpha=0.2, linestyle="--")
     ax.legend(loc="lower right", fontsize=8, frameon=True)
@@ -276,7 +286,12 @@ def _plot_residuals(frame: pd.DataFrame, label: str, output_path: Path) -> None:
         ha="right",
         va="top",
         fontsize=9,
-        bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.85, edgecolor="#cccccc"),
+        bbox={
+            "boxstyle": "round,pad=0.25",
+            "facecolor": "white",
+            "alpha": 0.85,
+            "edgecolor": "#cccccc",
+        },
     )
     ax.text(
         0.98,
@@ -340,7 +355,7 @@ def _plot_seed_performance(split_results: List[Dict[str, Any]], output_path: Pat
         ("rmse", "RMSE", "#258d9a"),
         ("mae", "MAE", "#d98b36"),
     ]
-    for ax, (column, label, color) in zip(axes, metric_specs):
+    for ax, (column, label, color) in zip(axes, metric_specs, strict=False):
         ax.bar(df["seed"], df[column], color=color, alpha=0.85)
         ax.set_title(label)
         ax.set_xlabel("Seed")

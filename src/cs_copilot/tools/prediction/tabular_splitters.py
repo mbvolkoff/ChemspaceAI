@@ -87,7 +87,7 @@ def _group_balanced_split_payload(
         assigned["train"].extend(remainder)
 
     for split_name in assigned:
-        assigned[split_name] = sorted(set(int(i) for i in assigned[split_name]))
+        assigned[split_name] = sorted({int(i) for i in assigned[split_name]})
 
     return [assigned]
 

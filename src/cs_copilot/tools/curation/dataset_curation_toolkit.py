@@ -18,6 +18,7 @@ from agno.agent import Agent
 from agno.tools.toolkit import Toolkit
 from rdkit import Chem
 
+from cs_copilot.storage import S3
 from cs_copilot.tools.curation.backends import (
     standardize_with_chembl_structure_v1,
     standardize_with_legacy_rdkit_v1,
@@ -29,7 +30,6 @@ from cs_copilot.tools.curation.policies import (
     LEGACY_CURATION_BACKEND,
     LEGACY_QSAR_POLICY,
 )
-from cs_copilot.storage import S3
 
 from .backend import CurationRequest, CurationResult, TargetSummary
 

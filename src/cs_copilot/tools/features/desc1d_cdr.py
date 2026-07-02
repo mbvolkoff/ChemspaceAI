@@ -24,7 +24,7 @@ def _import_abnumber(abnumber_path: str | None = None):
     if abnumber_path and str(abnumber_path) not in sys.path:
         sys.path.insert(0, str(abnumber_path))
     try:
-        from abnumber import Chain, SUPPORTED_CDR_DEFINITIONS, SUPPORTED_SCHEMES
+        from abnumber import SUPPORTED_CDR_DEFINITIONS, SUPPORTED_SCHEMES, Chain
         from abnumber.exceptions import ChainParseError
     except ModuleNotFoundError as exc:
         raise ModuleNotFoundError(

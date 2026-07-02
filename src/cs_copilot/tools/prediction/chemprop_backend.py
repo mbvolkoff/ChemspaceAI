@@ -11,10 +11,10 @@ CSV files, which fits the project's S3/local file abstraction well.
 
 from __future__ import annotations
 
-import json
 import csv
 import importlib.metadata
 import importlib.util
+import json
 import logging
 import os
 import queue
@@ -33,6 +33,8 @@ import pandas as pd
 from rdkit import Chem, DataStructs
 from rdkit.Chem import rdFingerprintGenerator
 
+from cs_copilot.tools.chemistry.standardize import standardize_smiles_column
+
 from .backend import (
     BackendNotAvailableError,
     InvalidPredictionInputError,
@@ -42,7 +44,6 @@ from .backend import (
     PredictionTaskSpec,
 )
 from .backend_capabilities import enrich_backend_environment
-from cs_copilot.tools.chemistry.standardize import standardize_smiles_column
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +303,7 @@ class ChempropBackend(PredictionBackend):
             "index_path": index_path,
         }
         cache[cache_key] = payload
-        setattr(self, "_ad_cache", cache)
+        self._ad_cache = cache
         return payload
 
     def _compute_applicability_domain_scores(

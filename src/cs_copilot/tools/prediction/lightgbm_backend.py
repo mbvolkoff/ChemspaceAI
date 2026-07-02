@@ -291,7 +291,11 @@ class LightGBMBackend(PredictionBackend):
                     mapping[normalized] = len(mapping)
             encoded[column] = (
                 encoded[column]
-                .map(lambda raw: mapping.get(_normalize_category_value(raw), -1))
+                .map(
+                    lambda raw, category_mapping=mapping: category_mapping.get(
+                        _normalize_category_value(raw), -1
+                    )
+                )
                 .astype("int32")
             )
             resolved_mappings[column] = mapping

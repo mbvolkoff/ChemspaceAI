@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from cs_copilot.tools.prediction.backend import (
+    InvalidPredictionInputError,
     PredictionBackend,
     PredictionModelRecord,
     PredictionTaskSpec,
@@ -287,7 +288,7 @@ def test_ensemble_backend_rejects_configured_backend_without_capabilities(tmp_pa
 def test_ensemble_backend_rejects_invalid_json(tmp_path):
     path = tmp_path / "ensemble.json"
     path.write_text(json.dumps({"schema_version": 1, "ensemble_kind": "wrong", "components": []}))
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidPredictionInputError, match="Unsupported ensemble_kind"):
         EnsembleBackend(backends={}).validate_model_path(str(path))
 
 
