@@ -1,0 +1,23 @@
+# NVIDIA GPU override for CDI hosts (e.g. the DGX Spark / GB10, aarch64).
+#
+# Use on hosts where the GPU is exposed through the NVIDIA Container Toolkit's
+# CDI mechanism rather than a registered `nvidia` Docker runtime — i.e. where
+# `docker info` lists `cdi: nvidia.com/gpu=all` and Runtimes is just `runc`.
+# docker-start.sh selects this file automatically when it detects CDI; for a
+# classic nvidia-runtime host use docker-compose.gpu.yml instead.
+#
+# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu-cdi.yml up -d
+
+services:
+  chainlit-app:
+    # CDI injects the requested devices (and their capabilities) directly, so no
+    # `runtime: nvidia` and no NVIDIA_* env are required here. `nvidia.com/gpu=all`
+    # matches the CDI device published in /var/run/cdi/nvidia.yaml.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              device_ids:
+                - nvidia.com/gpu=all
+              capabilities: [gpu]

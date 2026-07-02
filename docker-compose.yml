@@ -15,7 +15,10 @@ services:
         BASE_FLAVOR: ${BASE_FLAVOR:-amd64}
     image: cs_copilot_chainlit-app
     container_name: cs_copilot-app
-    runtime: nvidia
+    # GPU is opt-in via a compose override (docker-compose.gpu-cdi.yml on CDI
+    # hosts like the DGX Spark, or docker-compose.gpu.yml on classic
+    # nvidia-runtime hosts). The base service stays on the default runtime so
+    # direct `docker compose up` is CPU-safe on any host.
     ports:
       - "${CHAINLIT_PORT:-8000}:8000"  # fallback 8000-8010 via docker-start.sh
     extra_hosts:

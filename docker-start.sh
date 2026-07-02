@@ -265,12 +265,22 @@ echo ""
 echo "✅ Configuration validated"
 echo ""
 
-# Auto-detect GPU and pick compose override. The base compose file is CPU-safe;
-# NVIDIA devices are only requested through docker-compose.gpu.yml.
+# Auto-detect GPU and pick the matching compose override. The base compose file
+# is CPU-safe (default runtime); NVIDIA devices are only requested through an
+# override. We detect the GPU via the host nvidia-smi (reliable and arch-neutral,
+# no image pull) and then choose the override by how Docker actually exposes the
+# GPU: CDI (e.g. DGX Spark / GB10 — `docker info` lists nvidia.com/gpu) vs the
+# legacy `nvidia` runtime device-plugin path (typical amd64 hosts).
 GPU_OVERRIDE=""
-if docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi &>/dev/null 2>&1; then
-    echo "🖥️  GPU detected — CUDA acceleration enabled"
-    GPU_OVERRIDE="-f docker-compose.gpu.yml"
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    if docker info 2>/dev/null | grep -q 'nvidia.com/gpu' \
+       || ls /etc/cdi/nvidia*.yaml /var/run/cdi/nvidia*.yaml >/dev/null 2>&1; then
+        echo "🖥️  GPU detected (CDI) — CUDA acceleration enabled"
+        GPU_OVERRIDE="-f docker-compose.gpu-cdi.yml"
+    else
+        echo "🖥️  GPU detected (nvidia runtime) — CUDA acceleration enabled"
+        GPU_OVERRIDE="-f docker-compose.gpu.yml"
+    fi
 else
     echo "⚠️  No GPU detected — using CPU mode"
 fi
