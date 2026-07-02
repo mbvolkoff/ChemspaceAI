@@ -8,7 +8,7 @@ from typing import Any, Sequence
 
 import pandas as pd
 
-from .vhh_sequence import standardize_sequence_dataframe
+from .desc1d_sequence import standardize_sequence_dataframe
 
 NUMBERING_SCHEME = "imgt"
 BIOPHI_CDR_CONFIGS = [

@@ -5,23 +5,23 @@ Feature-generation toolkits for molecular and tabular modeling workflows.
 """
 
 from .molecular_feature_toolkit import MolecularFeatureToolkit
-from .vhh_sequence_feature_toolkit import (
-    VHHSequenceFeatureToolkit,
-    vhh_basic_sequence_features,
-    vhh_build_sequence_feature_matrix,
-    vhh_cdr_physchem_features,
-    vhh_extract_abnumber_cdrs,
-    vhh_extract_biophi_cdrs,
-    vhh_isidaseq_features,
+from .desc1d_sequence_feature_toolkit import (
+    Desc1DSequenceFeatureToolkit,
+    desc1d_basic_sequence_features,
+    desc1d_build_sequence_feature_matrix,
+    desc1d_cdr_physchem_features,
+    desc1d_extract_abnumber_cdrs,
+    desc1d_extract_biophi_cdrs,
+    desc1d_isidaseq_features,
 )
 
 __all__ = [
     "MolecularFeatureToolkit",
-    "VHHSequenceFeatureToolkit",
-    "vhh_basic_sequence_features",
-    "vhh_extract_abnumber_cdrs",
-    "vhh_extract_biophi_cdrs",
-    "vhh_cdr_physchem_features",
-    "vhh_isidaseq_features",
-    "vhh_build_sequence_feature_matrix",
+    "Desc1DSequenceFeatureToolkit",
+    "desc1d_basic_sequence_features",
+    "desc1d_extract_abnumber_cdrs",
+    "desc1d_extract_biophi_cdrs",
+    "desc1d_cdr_physchem_features",
+    "desc1d_isidaseq_features",
+    "desc1d_build_sequence_feature_matrix",
 ]

@@ -5,13 +5,13 @@ import math
 import pandas as pd
 import pytest
 
-from cs_copilot.tools.features.vhh_cdr import (
+from cs_copilot.tools.features.desc1d_cdr import (
     extract_abnumber_cdr_table,
     extract_biophi_compatible_cdr_table,
 )
-from cs_copilot.tools.features.vhh_cdr_features import cdr_physchem_features
-from cs_copilot.tools.features.vhh_isidaseq import parse_isidaseq_csv, prepare_isidaseq_input
-from cs_copilot.tools.features.vhh_sequence import (
+from cs_copilot.tools.features.desc1d_cdr_features import cdr_physchem_features
+from cs_copilot.tools.features.desc1d_isidaseq import parse_isidaseq_csv, prepare_isidaseq_input
+from cs_copilot.tools.features.desc1d_sequence import (
     basic_sequence_features,
     hydrophobic_patch_score,
     standardize_sequence_dataframe,

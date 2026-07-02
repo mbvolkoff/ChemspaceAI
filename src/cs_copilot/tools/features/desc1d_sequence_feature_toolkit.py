@@ -11,11 +11,11 @@ from agno.tools.toolkit import Toolkit
 
 from cs_copilot.storage import S3
 
-from .vhh_cdr import extract_abnumber_cdr_table, extract_biophi_compatible_cdr_table
-from .vhh_cdr_features import cdr_physchem_features
-from .vhh_isidaseq import build_isidaseq_features
-from .vhh_matrix import build_sequence_feature_matrix
-from .vhh_sequence import make_basic_feature_table
+from .desc1d_cdr import extract_abnumber_cdr_table, extract_biophi_compatible_cdr_table
+from .desc1d_cdr_features import cdr_physchem_features
+from .desc1d_isidaseq import build_isidaseq_features
+from .desc1d_matrix import build_sequence_feature_matrix
+from .desc1d_sequence import make_basic_feature_table
 
 
 def _read_csv(path: str) -> pd.DataFrame:
@@ -30,16 +30,16 @@ def _write_csv(df: pd.DataFrame, path: str) -> str:
 
 
 def _default_feature_path(input_csv: str, folder: str, suffix: str) -> str:
-    stem = Path(str(input_csv)).stem or "vhh"
-    return f"features/vhh/{folder}/{stem}{suffix}"
+    stem = Path(str(input_csv)).stem or "desc1d"
+    return f"features/desc1d/{folder}/{stem}{suffix}"
 
 
 def _default_named_path(folder: str, name: str) -> str:
-    return f"features/vhh/{folder}/{name}"
+    return f"features/desc1d/{folder}/{name}"
 
 
 def _as_local_output_dir(output_dir: Optional[str]) -> Path:
-    resolved = output_dir or S3.path("features/vhh/isidaseq")
+    resolved = output_dir or S3.path("features/desc1d/isidaseq")
     if str(resolved).startswith("s3://"):
         raise ValueError(
             "ISIDASeq writes multiple local sidecar files and cannot write directly to S3. "
@@ -48,19 +48,41 @@ def _as_local_output_dir(output_dir: Optional[str]) -> Path:
     return Path(resolved).expanduser().resolve()
 
 
-class VHHSequenceFeatureToolkit(Toolkit):
+# Descriptor columns are namespaced with ``desc1d_`` (the 1D sequence analogue of
+# the structure toolkit's ``desc3d_``) so the QSAR pipeline can select features by
+# prefix and identifier/metadata columns (e.g. ``sequence_id``) are never treated
+# as descriptors.
+DESC1D_PREFIX = "desc1d_"
+_NON_DESCRIPTOR_COLUMNS = frozenset({"sequence_id", "sequence", "invalid_aa_set"})
+
+
+def _namespace_descriptor_columns(
+    df: pd.DataFrame, *, keep: Optional[List[str]] = None
+) -> pd.DataFrame:
+    """Prefix descriptor columns with ``desc1d_``, leaving identifiers/metadata as-is."""
+
+    protected = _NON_DESCRIPTOR_COLUMNS.union(keep or [])
+    renames = {
+        col: f"{DESC1D_PREFIX}{col}"
+        for col in df.columns
+        if col not in protected and not str(col).startswith(DESC1D_PREFIX)
+    }
+    return df.rename(columns=renames)
+
+
+class Desc1DSequenceFeatureToolkit(Toolkit):
     """Tools for VHH sequence-only descriptors and CDR-aware feature matrices."""
 
     def __init__(self):
-        super().__init__("vhh_sequence_features")
-        self.register(self.vhh_basic_sequence_features)
-        self.register(self.vhh_extract_abnumber_cdrs)
-        self.register(self.vhh_extract_biophi_cdrs)
-        self.register(self.vhh_cdr_physchem_features)
-        self.register(self.vhh_isidaseq_features)
-        self.register(self.vhh_build_sequence_feature_matrix)
+        super().__init__("desc1d_sequence_features")
+        self.register(self.desc1d_basic_sequence_features)
+        self.register(self.desc1d_extract_abnumber_cdrs)
+        self.register(self.desc1d_extract_biophi_cdrs)
+        self.register(self.desc1d_cdr_physchem_features)
+        self.register(self.desc1d_isidaseq_features)
+        self.register(self.desc1d_build_sequence_feature_matrix)
 
-    def vhh_basic_sequence_features(
+    def desc1d_basic_sequence_features(
         self,
         input_csv: str,
         output_csv: Optional[str] = None,
@@ -80,6 +102,7 @@ class VHHSequenceFeatureToolkit(Toolkit):
             metadata_columns=metadata_columns,
             max_sequences=max_sequences,
         )
+        features = _namespace_descriptor_columns(features, keep=metadata_columns)
         resolved_output = output_csv or _default_feature_path(
             input_csv, "basic", "_basic_sequence_features.csv"
         )
@@ -90,18 +113,12 @@ class VHHSequenceFeatureToolkit(Toolkit):
             "rows_out": int(len(features)),
             "columns_out": int(len(features.columns)),
             "num_numeric_features": int(
-                len(
-                    [
-                        col
-                        for col in features.columns
-                        if col not in {"sequence_id", "sequence", "invalid_aa_set"}
-                    ]
-                )
+                len([col for col in features.columns if str(col).startswith(DESC1D_PREFIX)])
             ),
             "duration_seconds": round(time.monotonic() - started_at, 3),
         }
 
-    def vhh_extract_abnumber_cdrs(
+    def desc1d_extract_abnumber_cdrs(
         self,
         input_csv: str,
         output_long_csv: Optional[str] = None,
@@ -125,10 +142,10 @@ class VHHSequenceFeatureToolkit(Toolkit):
             max_sequences=max_sequences,
         )
         output_long_csv = output_long_csv or _default_named_path(
-            "cdr_abnumber", "vhh_abnumber_cdrs_long.csv"
+            "cdr_abnumber", "desc1d_abnumber_cdrs_long.csv"
         )
         output_wide_csv = output_wide_csv or _default_named_path(
-            "cdr_abnumber", "vhh_abnumber_cdrs_wide.csv"
+            "cdr_abnumber", "desc1d_abnumber_cdrs_wide.csv"
         )
         long_path = _write_csv(long_df, output_long_csv)
         wide_path = _write_csv(wide_df, output_wide_csv)
@@ -143,7 +160,7 @@ class VHHSequenceFeatureToolkit(Toolkit):
             "duration_seconds": round(time.monotonic() - started_at, 3),
         }
 
-    def vhh_extract_biophi_cdrs(
+    def desc1d_extract_biophi_cdrs(
         self,
         input_csv: str,
         output_long_csv: Optional[str] = None,
@@ -165,10 +182,10 @@ class VHHSequenceFeatureToolkit(Toolkit):
             max_sequences=max_sequences,
         )
         output_long_csv = output_long_csv or _default_named_path(
-            "cdr_biophi", "vhh_biophi_cdrs_long.csv"
+            "cdr_biophi", "desc1d_biophi_cdrs_long.csv"
         )
         output_wide_csv = output_wide_csv or _default_named_path(
-            "cdr_biophi", "vhh_biophi_cdrs_wide.csv"
+            "cdr_biophi", "desc1d_biophi_cdrs_wide.csv"
         )
         long_path = _write_csv(long_df, output_long_csv)
         wide_path = _write_csv(wide_df, output_wide_csv)
@@ -183,7 +200,7 @@ class VHHSequenceFeatureToolkit(Toolkit):
             "duration_seconds": round(time.monotonic() - started_at, 3),
         }
 
-    def vhh_cdr_physchem_features(
+    def desc1d_cdr_physchem_features(
         self,
         cdr_wide_csv: str,
         output_csv: Optional[str] = None,
@@ -193,9 +210,11 @@ class VHHSequenceFeatureToolkit(Toolkit):
 
         started_at = time.monotonic()
         cdr_wide_df = _read_csv(cdr_wide_csv)
-        feature_df = cdr_physchem_features(cdr_wide_df, cdr_source=cdr_source)
+        feature_df = _namespace_descriptor_columns(
+            cdr_physchem_features(cdr_wide_df, cdr_source=cdr_source)
+        )
         output_csv = output_csv or _default_named_path(
-            "cdr_physchem", "vhh_cdr_physchem_features.csv"
+            "cdr_physchem", "desc1d_cdr_physchem_features.csv"
         )
         output_path = _write_csv(feature_df, output_csv)
         return {
@@ -207,7 +226,7 @@ class VHHSequenceFeatureToolkit(Toolkit):
             "duration_seconds": round(time.monotonic() - started_at, 3),
         }
 
-    def vhh_isidaseq_features(
+    def desc1d_isidaseq_features(
         self,
         input_csv: str,
         output_dir: Optional[str] = None,
@@ -234,7 +253,7 @@ class VHHSequenceFeatureToolkit(Toolkit):
         result["duration_seconds"] = round(time.monotonic() - started_at, 3)
         return result
 
-    def vhh_build_sequence_feature_matrix(
+    def desc1d_build_sequence_feature_matrix(
         self,
         base_csv: str,
         feature_csvs: List[str],
@@ -270,25 +289,25 @@ class VHHSequenceFeatureToolkit(Toolkit):
         }
 
 
-def vhh_basic_sequence_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_basic_sequence_features(*args, **kwargs)
+def desc1d_basic_sequence_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_basic_sequence_features(*args, **kwargs)
 
 
-def vhh_extract_abnumber_cdrs(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_extract_abnumber_cdrs(*args, **kwargs)
+def desc1d_extract_abnumber_cdrs(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_extract_abnumber_cdrs(*args, **kwargs)
 
 
-def vhh_extract_biophi_cdrs(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_extract_biophi_cdrs(*args, **kwargs)
+def desc1d_extract_biophi_cdrs(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_extract_biophi_cdrs(*args, **kwargs)
 
 
-def vhh_cdr_physchem_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_cdr_physchem_features(*args, **kwargs)
+def desc1d_cdr_physchem_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_cdr_physchem_features(*args, **kwargs)
 
 
-def vhh_isidaseq_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_isidaseq_features(*args, **kwargs)
+def desc1d_isidaseq_features(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_isidaseq_features(*args, **kwargs)
 
 
-def vhh_build_sequence_feature_matrix(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-    return VHHSequenceFeatureToolkit().vhh_build_sequence_feature_matrix(*args, **kwargs)
+def desc1d_build_sequence_feature_matrix(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return Desc1DSequenceFeatureToolkit().desc1d_build_sequence_feature_matrix(*args, **kwargs)

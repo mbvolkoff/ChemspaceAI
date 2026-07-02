@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 
-from .vhh_sequence import normalize_sequence, standardize_sequence_dataframe
+from .desc1d_sequence import normalize_sequence, standardize_sequence_dataframe
 
 AA_PATTERN = re.compile(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
 
@@ -343,11 +343,20 @@ def build_isidaseq_features(
         )
 
     matrix = _build_isidaseq_matrix(metadata, feature_tables)
+    # Namespace the ISIDASeq descriptor columns with ``desc1d_`` (the 1D analogue of
+    # ``desc3d_``) so identifiers/metadata are never treated as descriptors.
+    matrix = matrix.rename(
+        columns={
+            col: f"desc1d_{col}"
+            for col in matrix.columns
+            if "__" in col and not col.startswith("desc1d_")
+        }
+    )
     feature_cols = [col for col in matrix.columns if "__" in col]
     if feature_cols and matrix[feature_cols].isna().any().any():
         raise ValueError("ISIDASeq feature matrix contains NaN feature values")
 
-    matrix_path = Path(output_csv) if output_csv is not None else output_dir / "vhh_isidaseq_features.csv"
+    matrix_path = Path(output_csv) if output_csv is not None else output_dir / "desc1d_isidaseq_features.csv"
     manifest_path = output_dir / "feature_manifest.csv"
     metadata_path = output_dir / "metadata.csv"
     summary_path = output_dir / "featurization_summary.csv"

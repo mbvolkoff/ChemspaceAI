@@ -36,6 +36,7 @@ from cs_copilot.tools import (
     StructurePredictionToolkit,
     StructureQSARToolkit,
     SynPlannerToolkit,
+    Desc1DSequenceFeatureToolkit,
     build_default_prediction_backends,
     # SessionToolkit,
     save_gtm_landscape_plot,
@@ -745,16 +746,20 @@ class BioinformaticsFactory(BaseAgentFactory):
             description="""
             You are a specialized bioinformatics preparation assistant for QSAR.
             Your role is to take protein/peptide amino-acid sequences (optionally
-            with activity labels), curate them, fold them into 3D structures, and
-            compute ML-ready 3D descriptors, producing a training- or
-            inference-ready table keyed on structure_id that plugs into the shared
-            QSAR training and inference machinery. You do not train, register, or
-            report models yourself.
+            with activity labels), curate them, and turn them into an ML-ready
+            feature table via one of two paths: (a) fold into 3D structures and
+            compute `desc3d_` descriptors keyed on structure_id, or (b) compute
+            1D sequence-only descriptors (whole-sequence physicochemistry,
+            CDR-aware features, ISIDASeq) for VHH/antibody heavy sequences keyed
+            on sequence_id. Either path produces a training- or inference-ready
+            table that plugs into the shared QSAR training and inference
+            machinery. You do not train, register, or report models yourself.
             """,
             tools=[
                 StructureQSARToolkit(),
                 StructurePredictionToolkit(),
                 StructureFeatureToolkit(),
+                Desc1DSequenceFeatureToolkit(),
                 PointerPandasTools(),
             ],
             instructions=BIOINFORMATICS_INSTRUCTIONS,

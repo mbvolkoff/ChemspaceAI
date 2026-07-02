@@ -34,13 +34,13 @@ from .chemistry import (
 from .curation import DatasetCurationToolkit
 from .features import (
     MolecularFeatureToolkit,
-    VHHSequenceFeatureToolkit,
-    vhh_basic_sequence_features,
-    vhh_build_sequence_feature_matrix,
-    vhh_cdr_physchem_features,
-    vhh_extract_abnumber_cdrs,
-    vhh_extract_biophi_cdrs,
-    vhh_isidaseq_features,
+    Desc1DSequenceFeatureToolkit,
+    desc1d_basic_sequence_features,
+    desc1d_build_sequence_feature_matrix,
+    desc1d_cdr_physchem_features,
+    desc1d_extract_abnumber_cdrs,
+    desc1d_extract_biophi_cdrs,
+    desc1d_isidaseq_features,
 )
 from .prediction import (
     BenchmarkToolkit,
@@ -95,7 +95,7 @@ __all__ = [
     "DatasetCurationToolkit",
     "ActivityCliffToolkit",
     "MolecularFeatureToolkit",
-    "VHHSequenceFeatureToolkit",
+    "Desc1DSequenceFeatureToolkit",
     "AutoencoderToolkit",
     "MolecularDesignerToolkit",
     "PeptideDesignerToolkit",
@@ -128,11 +128,11 @@ __all__ = [
     # Utility functions
     "validate_positive_int",
     "safe_file_operation",
-    "vhh_basic_sequence_features",
-    "vhh_extract_abnumber_cdrs",
-    "vhh_extract_biophi_cdrs",
-    "vhh_cdr_physchem_features",
-    "vhh_isidaseq_features",
-    "vhh_build_sequence_feature_matrix",
+    "desc1d_basic_sequence_features",
+    "desc1d_extract_abnumber_cdrs",
+    "desc1d_extract_biophi_cdrs",
+    "desc1d_cdr_physchem_features",
+    "desc1d_isidaseq_features",
+    "desc1d_build_sequence_feature_matrix",
     # Constants (imported via *)
 ]

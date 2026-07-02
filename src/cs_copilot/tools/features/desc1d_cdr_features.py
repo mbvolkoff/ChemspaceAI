@@ -6,7 +6,7 @@ from typing import Iterable
 
 import pandas as pd
 
-from .vhh_sequence import (
+from .desc1d_sequence import (
     AA_ORDER,
     AROMATIC,
     CHARGED,

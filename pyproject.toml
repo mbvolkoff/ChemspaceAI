@@ -94,7 +94,7 @@ prediction = [
     "tabicl>=2.0.3",
     "admet-ai",
 ]
-vhh = [
+desc1d = [
     "pandas>=2.0",
     "numpy>=1.26",
     "biopython>=1.83",
