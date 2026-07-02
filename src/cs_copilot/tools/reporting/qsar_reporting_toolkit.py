@@ -6,6 +6,7 @@ Toolkit for canonical QSAR report payload and LaTeX export.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import zipfile
@@ -165,7 +166,120 @@ def _payload_to_markdown(payload: Dict[str, Any]) -> str:
                     path = item.get("path", "")
                     lines.append(f"- **{label}**: `{path}`")
                 lines.append("")
+            elif block_type in {"figure", "figures", "figure_grid"}:
+                caption = block.get("caption") or block_title or "Figure"
+                lines.extend([f"**{caption}**", ""])
+                for figure in block.get("items") or block.get("figures") or []:
+                    path = figure.get("path") or figure.get("image_path") or figure.get("artifact_path") or ""
+                    figure_caption = figure.get("caption") or figure.get("name") or "Figure"
+                    if path:
+                        lines.extend([f"![{figure_caption}]({path})", ""])
     return "\n".join(lines).strip() + "\n"
+
+
+PUBLICATION_BODY_DROP_TERMS = (
+    "activity cliffs",
+    "activity-cliff",
+    "sali",
+    "structure-activity landscape index",
+    "governance",
+    "gouvernance",
+    "workflow_demo",
+    "robust_validated",
+    "registered with",
+    "model registration",
+    "model catalog",
+    "catalog status",
+    "applicability domain",
+    "applicability-domain",
+    "domain of applicability",
+    "domaine d'applic",
+    "hybrid_morgan_domain",
+    "out-of-domain",
+    "edge-of-domain",
+    "in-domain threshold",
+    "edge_of_domain",
+    "out_of_domain",
+)
+
+
+def _publication_body_drop_text(value: Any) -> bool:
+    text = str(value or "").lower()
+    return any(term in text for term in PUBLICATION_BODY_DROP_TERMS)
+
+
+def _strip_publication_sentences(text: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
+    kept = [part for part in parts if part and not _publication_body_drop_text(part)]
+    return " ".join(kept).strip()
+
+
+def _sanitize_publication_markdown(markdown: str) -> str:
+    blocks = re.split(r"\n{2,}", str(markdown or "").strip())
+    kept: List[str] = []
+    skip_level: Optional[int] = None
+    for block in blocks:
+        first = block.splitlines()[0].strip() if block.strip() else ""
+        heading = re.match(r"^(#{1,6})\s+(.+)$", first)
+        lead = re.match(r"^\*\*([^*]+)\*\*", first)
+        if heading and skip_level is not None and len(heading.group(1)) <= skip_level:
+            skip_level = None
+        if skip_level is not None and lead:
+            skip_level = None
+        if skip_level is not None:
+            continue
+        if heading and _publication_body_drop_text(heading.group(2)):
+            skip_level = len(heading.group(1))
+            continue
+        if lead and _publication_body_drop_text(lead.group(1)):
+            continue
+        if _publication_body_drop_text(block):
+            block = _strip_publication_sentences(block)
+        if block.strip():
+            kept.append(block.strip())
+    return "\n\n".join(kept) + ("\n" if kept else "")
+
+
+def _sanitize_publication_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    payload = copy.deepcopy(payload)
+    payload["intro"] = _strip_publication_sentences(str(payload.get("intro") or ""))
+    sections = []
+    for section in payload.get("sections", []) or []:
+        if _publication_body_drop_text(section.get("title")):
+            continue
+        clean_blocks = []
+        for block in section.get("blocks", []) or []:
+            block_type = str(block.get("type") or "").lower()
+            if _publication_body_drop_text(block.get("title")) or _publication_body_drop_text(
+                block.get("caption")
+            ):
+                continue
+            if block_type == "paragraph":
+                text = str(block.get("text") or "")
+                lead = re.match(r"^\*\*([^*]+)\*\*", text.strip())
+                if lead and _publication_body_drop_text(lead.group(1)):
+                    continue
+                text = _strip_publication_sentences(text) if _publication_body_drop_text(text) else text
+                if not text.strip():
+                    continue
+                block = {**block, "text": text}
+            elif block_type == "subheading" and _publication_body_drop_text(block.get("text")):
+                continue
+            clean_blocks.append(block)
+        if clean_blocks or not section.get("blocks"):
+            sections.append({**section, "blocks": clean_blocks})
+    payload["sections"] = sections
+    return payload
+
+
+def _block_text(block: Dict[str, Any]) -> str:
+    for key in ("text", "content", "markdown", "body"):
+        value = block.get(key)
+        if value not in (None, "", [], {}, ()):
+            if isinstance(value, list):
+                return "\n".join(str(item) for item in value)
+            return str(value)
+    return ""
 
 
 def _markdown_to_payload(markdown: str, *, report_id: str, title: Optional[str] = None) -> Dict[str, Any]:
@@ -177,7 +291,7 @@ def _markdown_to_payload(markdown: str, *, report_id: str, title: Optional[str] 
     payload = init_report_payload(
         report_type="qsaria_publication",
         title=title or first_heading or "QSARIA publication report",
-        intro="Publication-style QSARIA report exported from the final chat report.",
+        intro="",
         metadata={"report_id": report_id, "generated_date": _utc_stamp()},
     )
     current_title = "Publication Report"
@@ -205,6 +319,29 @@ def _markdown_to_payload(markdown: str, *, report_id: str, title: Optional[str] 
         add_paragraph_block(section, title="", text=markdown)
     payload["source_markdown"] = markdown
     return payload
+
+
+def _heading_key(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"^\s*\d+(?:\.\d+)*[.)]?\s*", "", text)
+    return text
+
+
+def _merge_figure_blocks(source: Dict[str, Any], target: Dict[str, Any]) -> None:
+    target_by_title = {
+        _heading_key(section.get("title")): section
+        for section in target.get("sections", []) or []
+    }
+    fallback = target_by_title.get("results")
+    if fallback is None:
+        fallback = add_section(target, title="Results")
+        target_by_title["results"] = fallback
+
+    for source_section in source.get("sections", []) or []:
+        target_section = target_by_title.get(_heading_key(source_section.get("title"))) or fallback
+        for block in source_section.get("blocks", []) or []:
+            if str(block.get("type") or "").lower() in {"figure", "figures", "figure_grid"}:
+                target_section.setdefault("blocks", []).append(copy.deepcopy(block))
 
 
 def _notebook_json(markdown: str, *, title: str) -> str:
@@ -256,6 +393,38 @@ def _zip_bytes(files: Dict[str, str | bytes]) -> bytes:
     return buffer.getvalue()
 
 
+def _publication_figure_files(
+    payload: Dict[str, Any],
+    *,
+    report_dir: Optional[Path] = None,
+) -> tuple[Dict[str, Any], Dict[str, bytes]]:
+    payload = copy.deepcopy(payload)
+    files: Dict[str, bytes] = {}
+    counter = 1
+    for section in payload.get("sections", []) or []:
+        for block in section.get("blocks", []) or []:
+            if block.get("type") not in {"figure", "figures", "figure_grid"}:
+                continue
+            for figure in block.get("items") or block.get("figures") or []:
+                source = figure.get("path") or figure.get("image_path") or figure.get("artifact_path")
+                if not source:
+                    continue
+                if str(source).startswith("figures/"):
+                    candidate = report_dir / str(source) if report_dir else None
+                    if candidate and candidate.exists():
+                        files[str(source)] = candidate.read_bytes()
+                    figure["path"] = str(source)
+                    figure["image_path"] = str(source)
+                    continue
+                suffix = Path(str(source)).suffix or ".png"
+                filename = f"figures/{counter:02d}_{sanitize_path_part(Path(str(source)).stem)}{suffix}"
+                files[filename] = _read_file_ref(str(source))
+                figure["path"] = filename
+                figure["image_path"] = filename
+                counter += 1
+    return payload, files
+
+
 def _read_file_ref(path: str) -> bytes:
     local_path = Path(path)
     if local_path.exists():
@@ -273,7 +442,7 @@ def _update_model_metadata(
     metadata_path: Path,
     model_root: Path,
     report_id: str,
-    files: Dict[str, str],
+    files: Dict[str, Any],
 ) -> None:
     payload: Dict[str, Any] = {}
     if metadata_path.exists():
@@ -311,22 +480,30 @@ def attach_publication_bundle_to_model(
     report_id = _safe_report_id(bundle.get("report_id") or model_id)
     reports_dir = root / "artifacts" / "reports" / report_id
     session_files = bundle.get("session_files") or {}
-    model_files: Dict[str, str] = {}
+    model_files: Dict[str, Any] = {}
     for kind, source in session_files.items():
         if not source:
             continue
         suffix = Path(str(source)).suffix or ".txt"
-        filename = {
-            "markdown": "report.md",
-            "latex": "report.tex",
-            "notebook": "report.ipynb",
-            "payload": "report.payload.json",
-            "manifest": "artifact_manifest.json",
-            "zip": "publication_report_bundle.zip",
-        }.get(kind, f"{sanitize_path_part(kind)}{suffix}")
-        target = reports_dir / filename
-        _write_local_file(target, _read_file_ref(str(source)), "wb")
-        model_files[kind] = _relative_to_model_root(target, root)
+        if isinstance(source, dict):
+            model_files[kind] = {}
+            for name, figure_source in source.items():
+                target = reports_dir / "figures" / Path(str(name)).name
+                _write_local_file(target, _read_file_ref(str(figure_source)), "wb")
+                model_files[kind][name] = _relative_to_model_root(target, root)
+        else:
+            suffix = Path(str(source)).suffix or ".txt"
+            filename = {
+                "markdown": "report.md",
+                "latex": "report.tex",
+                "notebook": "report.ipynb",
+                "payload": "report.payload.json",
+                "manifest": "artifact_manifest.json",
+                "zip": "publication_report_bundle.zip",
+            }.get(kind, f"{sanitize_path_part(kind)}{suffix}")
+            target = reports_dir / filename
+            _write_local_file(target, _read_file_ref(str(source)), "wb")
+            model_files[kind] = _relative_to_model_root(target, root)
 
     if model_files:
         resolved_metadata_path = Path(metadata_path).expanduser().resolve() if metadata_path else root / "metadata.json"
@@ -488,22 +665,35 @@ class QSARReportingToolkit(Toolkit):
     ) -> Dict[str, Any]:
         section = add_section(payload, title=section_title)
         for block in blocks:
-            block_type = block.get("type")
-            if block_type == "paragraph":
-                add_paragraph_block(section, title=block.get("title", ""), text=block.get("text", ""))
-            elif block_type == "bullets":
+            block_type = str(block.get("type") or "").lower()
+            block_title = block.get("title") or block.get("heading") or ""
+            if block_type == "table":
+                table_block = {
+                    "type": "table",
+                    "title": block_title,
+                    "columns": block.get("columns") or block.get("headers") or [],
+                    "rows": block.get("rows", []),
+                }
+                for key in ("caption", "label", "column_widths", "widths"):
+                    if key in block:
+                        table_block[key] = block[key]
+                section.setdefault("blocks", []).append(table_block)
+            elif block_type in {"bullets", "list"}:
                 add_bullets_block(section, title=block.get("title", ""), items=block.get("items", []))
-            elif block_type == "table":
-                add_table_block(
-                    section,
-                    title=block.get("title", ""),
-                    columns=block.get("columns", []),
-                    rows=block.get("rows", []),
-                )
             elif block_type == "kv_list":
                 add_kv_block(section, title=block.get("title", ""), items=block.get("items", []))
             elif block_type == "files":
                 add_files_block(section, title=block.get("title", ""), items=block.get("items", []))
+            elif block_type in {"figure", "figures", "figure_grid"}:
+                section.setdefault("blocks", []).append(dict(block))
+            elif block_type == "subheading":
+                section.setdefault("blocks", []).append(
+                    {"type": "subheading", "text": block.get("text") or block_title}
+                )
+            else:
+                text = _block_text(block)
+                if text:
+                    add_paragraph_block(section, title=block_title, text=text)
         if agent is not None:
             _get_report_state(agent)["last_result"]["report_payload"] = payload
         return payload
@@ -828,15 +1018,39 @@ class QSARReportingToolkit(Toolkit):
     ) -> Dict[str, Any]:
         """Export a QSARIA publication report as Markdown, LaTeX, notebook, payload, manifest, and zip."""
         resolved_report_id = _safe_report_id(report_id or basename)
+        if report_markdown:
+            report_markdown = _sanitize_publication_markdown(report_markdown)
+        if payload is not None:
+            payload = _sanitize_publication_payload(payload)
         if payload is None:
             if not report_markdown:
                 raise ValueError("payload or report_markdown is required")
             payload = _markdown_to_payload(report_markdown, report_id=resolved_report_id)
-        markdown = report_markdown or _payload_to_markdown(payload)
+        elif report_markdown:
+            original_payload = payload
+            rebuilt_payload = _markdown_to_payload(
+                report_markdown,
+                report_id=resolved_report_id,
+                title=payload.get("title"),
+            )
+            rebuilt_payload["metadata"] = {
+                **rebuilt_payload.get("metadata", {}),
+                **(payload.get("metadata") or {}),
+            }
+            _merge_figure_blocks(original_payload, rebuilt_payload)
+            payload = rebuilt_payload
+        rel_dir = operation_rel_path(
+            OutputOperation.REPORTS,
+            "qsaria_publication",
+            resolved_report_id,
+            session_state=getattr(agent, "session_state", None),
+        )
         title = str(payload.get("title") or "QSARIA publication report")
-        latex = render_report_payload_to_latex(payload)
+        latex_payload, figure_files = _publication_figure_files(payload, report_dir=Path(S3.path(rel_dir)))
+        markdown = report_markdown or _payload_to_markdown(latex_payload)
+        latex = render_report_payload_to_latex(latex_payload)
         notebook = _notebook_json(markdown, title=title)
-        payload_json = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        payload_json = json.dumps(latex_payload, indent=2, ensure_ascii=False) + "\n"
         manifest = {
             "report_id": resolved_report_id,
             "report_type": "qsaria_publication",
@@ -849,6 +1063,7 @@ class QSARReportingToolkit(Toolkit):
                 "payload": "report.payload.json",
                 "manifest": "artifact_manifest.json",
                 "zip": "publication_report_bundle.zip",
+                "figures": sorted(figure_files),
             },
         }
         manifest_json = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
@@ -858,15 +1073,10 @@ class QSARReportingToolkit(Toolkit):
             "report.ipynb": notebook,
             "report.payload.json": payload_json,
             "artifact_manifest.json": manifest_json,
+            **figure_files,
         }
         files["publication_report_bundle.zip"] = _zip_bytes(files)
 
-        rel_dir = operation_rel_path(
-            OutputOperation.REPORTS,
-            "qsaria_publication",
-            resolved_report_id,
-            session_state=getattr(agent, "session_state", None),
-        )
         session_files = {
             "markdown": _write_session_file(f"{rel_dir}/report.md", markdown, "w"),
             "latex": _write_session_file(f"{rel_dir}/report.tex", latex, "w"),
@@ -879,13 +1089,18 @@ class QSARReportingToolkit(Toolkit):
                 "wb",
             ),
         }
+        if figure_files:
+            session_files["figures"] = {
+                name: _write_session_file(f"{rel_dir}/{name}", data, "wb")
+                for name, data in figure_files.items()
+            }
         result: Dict[str, Any] = {
             "exported": True,
             "report_id": resolved_report_id,
             "session_report_dir": S3.path(rel_dir),
             "session_files": session_files,
             "model_attachment": None,
-            "report_payload": payload,
+            "report_payload": latex_payload,
         }
         if model_root:
             result["model_attachment"] = attach_publication_bundle_to_model(
@@ -896,7 +1111,7 @@ class QSARReportingToolkit(Toolkit):
             )
         if agent is not None:
             state = _get_report_state(agent)
-            state["last_result"]["report_payload"] = payload
+            state["last_result"]["report_payload"] = latex_payload
             state["last_result"]["publication_bundle"] = result
         return result
 
