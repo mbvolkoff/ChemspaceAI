@@ -20,7 +20,7 @@ SPECS: List[ToolSpec] = [
             "saves a PDB artifact per structure."
         ),
         read_only=False,
-        open_world=True,
+        open_world=False,
         run_in_worker_process=True,
         worker_timeout_s=1800.0,
     ),
@@ -71,7 +71,7 @@ SPECS: List[ToolSpec] = [
             "smiles_column='structure_id', random split). Slow remote folding step."
         ),
         read_only=False,
-        open_world=True,
+        open_world=False,
         run_in_worker_process=True,
         worker_timeout_s=3600.0,
     ),
@@ -87,7 +87,7 @@ SPECS: List[ToolSpec] = [
             "input_csv=..., smiles_column='structure_id'). Slow remote folding step."
         ),
         read_only=False,
-        open_world=True,
+        open_world=False,
         run_in_worker_process=True,
         worker_timeout_s=3600.0,
     ),

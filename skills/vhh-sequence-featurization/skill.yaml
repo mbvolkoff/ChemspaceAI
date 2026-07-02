@@ -14,17 +14,17 @@ keywords:
   - HIC
   - ISIDASeq
 required_tools:
-  - vhh_basic_sequence_features
-  - vhh_extract_abnumber_cdrs
-  - vhh_cdr_physchem_features
+  - desc1d_basic_sequence_features
+  - desc1d_extract_abnumber_cdrs
+  - desc1d_cdr_physchem_features
 optional_tools:
-  - vhh_extract_biophi_cdrs
-  - vhh_isidaseq_features
-  - vhh_build_sequence_feature_matrix
+  - desc1d_extract_biophi_cdrs
+  - desc1d_isidaseq_features
+  - desc1d_build_sequence_feature_matrix
 artifact_outputs:
-  - vhh_basic_sequence_features_csv
-  - vhh_cdr_tables
-  - vhh_cdr_physchem_features_csv
-  - vhh_isidaseq_feature_matrix
+  - desc1d_basic_sequence_features_csv
+  - desc1d_cdr_tables
+  - desc1d_cdr_physchem_features_csv
+  - desc1d_isidaseq_feature_matrix
 example_prompts:
   - Generate sequence-only VHH features from my VHH CSV and export the CDR-aware feature matrix.
