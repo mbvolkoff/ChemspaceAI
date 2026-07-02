@@ -30,6 +30,7 @@ class StructureFeatureFacade:
         self,
         structures: Union[str, List[str]],
         structure_ids: Optional[Union[str, List[str]]] = None,
+        feature_prefix: str = "desc3d_",
         session_key: str = "structure_features",
         return_format: str = "summary",
     ) -> Any:
@@ -37,12 +38,14 @@ class StructureFeatureFacade:
 
         Accepts PDB artifact paths (as returned by ``predict_structures``),
         storage-relative paths, or raw PDB text. Saves a per-residue SASA CSV and
-        a combined feature table as artifacts and returns a compact summary or a
-        per-structure list.
+        a combined feature table (descriptor columns prefixed ``feature_prefix``,
+        keyed on ``structure_id``, matching the small-molecule feature convention)
+        as artifacts, and returns a compact summary or a per-structure list.
         """
         return self._toolkit().featurize_structures(
             structures=structures,
             structure_ids=structure_ids,
+            feature_prefix=feature_prefix,
             session_key=session_key,
             return_format=return_format,
         )

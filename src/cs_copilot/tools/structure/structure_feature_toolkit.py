@@ -451,6 +451,7 @@ class StructureFeatureToolkit(Toolkit):
         self,
         structures: Union[str, List[str]],
         structure_ids: Optional[Union[str, List[str]]] = None,
+        feature_prefix: str = "desc3d_",
         session_key: str = "structure_features",
         return_format: ReturnFormat = "summary",
         agent: Optional[Agent] = None,
@@ -467,11 +468,22 @@ class StructureFeatureToolkit(Toolkit):
         is saved and registered as a session dataset. Failures are flagged per
         structure without aborting the batch.
 
+        The combined feature table mirrors the small-molecule feature convention
+        (``MolecularFeatureToolkit``): an id column plus numeric, prefix-namespaced
+        descriptor columns. The default ``desc3d_`` prefix parallels the ``desc_``
+        RDKit / ``fp_`` fingerprint namespaces, so the table is a drop-in
+        ``feature_csv`` for ``build_tabular_qsar_dataset`` (join on ``structure_id``)
+        and is consumed by the tabular prediction backends (LightGBM/TabICL/
+        Ensemble) exactly like a small-molecule descriptor table.
+
         Args:
             structures: A single PDB structure or a list, each as an artifact
                 path, storage-relative path, or raw PDB text.
             structure_ids: Optional id or list aligned to ``structures`` used to
                 label outputs; defaults to ``struct_001``, ``struct_002``, ...
+            feature_prefix: Prefix applied to every descriptor column in the
+                combined feature table (the ``structure_id`` join key is left
+                unprefixed). Defaults to ``desc3d_``; pass "" to disable.
             session_key: Session-state key for the feature-set pointer.
             return_format: "summary" persists artifacts and returns a compact
                 manifest; "list" returns the per-structure feature records.
@@ -480,8 +492,10 @@ class StructureFeatureToolkit(Toolkit):
 
         Returns:
             A compact summary dict (summary mode) or a list of per-structure
-            feature dicts (list mode). Per-residue SASA is saved as a CSV
-            artifact; use ``residue_artifact_path`` to load it.
+            feature dicts (list mode). The per-structure ``features`` dict uses
+            bare descriptor names; the persisted combined CSV applies
+            ``feature_prefix``. Per-residue SASA is saved as a CSV artifact; use
+            ``residue_artifact_path`` to load it.
         """
         import pandas as pd
 
@@ -502,12 +516,17 @@ class StructureFeatureToolkit(Toolkit):
         valid = [r for r in result_dicts if r["valid"]]
 
         # Combined one-row-per-structure feature table (valid structures only).
+        # Descriptor columns are prefix-namespaced (default ``desc3d_``) to match
+        # the small-molecule feature convention; ``structure_id`` stays the bare
+        # join key so the table plugs into build_tabular_qsar_dataset.
+        prefix = str(feature_prefix or "")
         combined_artifact: Dict[str, str] = {}
         if valid:
             rows = []
             for record in valid:
                 row = {"structure_id": record["structure_id"]}
-                row.update(record["features"])
+                for key, value in record["features"].items():
+                    row[f"{prefix}{key}"] = value
                 rows.append(row)
             try:
                 combined_artifact = _save_csv_artifact(
@@ -553,14 +572,18 @@ class StructureFeatureToolkit(Toolkit):
             "count_valid": len(valid),
             "count_failed": len(result_dicts) - len(valid),
             "features_table_path": combined_artifact.get("artifact_path"),
+            "feature_prefix": prefix,
+            "join_key": "structure_id",
             "session_key": session_key,
             "registered_dataset_id": registered_id,
             "preview": _compact_feature_preview(result_dicts),
             "note": (
-                f"Featurized {len(valid)}/{len(result_dicts)} structures. "
-                "Combined feature table and per-residue SASA saved as CSV "
-                "artifacts. Set return_format='list' for full per-structure "
-                "feature records."
+                f"Featurized {len(valid)}/{len(result_dicts)} structures. Combined "
+                f"feature table (descriptor columns prefixed '{prefix}', keyed on "
+                "structure_id) and per-residue SASA saved as CSV artifacts. The "
+                "table is a drop-in feature_csv for build_tabular_qsar_dataset and "
+                "the tabular prediction backends. Set return_format='list' for full "
+                "per-structure feature records."
             ),
         }
 

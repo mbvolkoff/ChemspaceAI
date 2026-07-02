@@ -30,7 +30,10 @@ SPECS: List[ToolSpec] = [
         summary=(
             "Compute ML-ready 3D descriptors (SASA/RSA, radius of gyration, "
             "secondary-structure fractions, CA contact stats, pLDDT) from protein "
-            "PDB structures; saves per-residue and combined feature CSV artifacts."
+            "PDB structures; saves per-residue and combined feature CSV artifacts. "
+            "Combined table uses the small-molecule feature convention (id column "
+            "+ prefixed numeric descriptor columns), so it plugs into the tabular "
+            "prediction backends and build_tabular_qsar_dataset."
         ),
         read_only=False,
         open_world=False,

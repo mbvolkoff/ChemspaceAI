@@ -116,11 +116,11 @@ def test_summary_reports_counts_and_table(monkeypatch):
     monkeypatch.setattr(feature_module, "_contact_descriptors", lambda atoms: {})
     monkeypatch.setattr(feature_module, "_plddt_descriptors", lambda atoms: {})
 
-    tables = []
+    saved_tables = {}
     monkeypatch.setattr(
         feature_module,
         "_save_csv_artifact",
-        lambda filename, df, session_state=None: tables.append(filename)
+        lambda filename, df, session_state=None: saved_tables.update({filename: df})
         or {"artifact_path": f"s3://b/{filename}", "artifact_rel_path": f"r/{filename}"},
     )
 
@@ -131,8 +131,47 @@ def test_summary_reports_counts_and_table(monkeypatch):
     assert summary["count_valid"] == 1
     assert summary["count_failed"] == 1
     assert summary["features_table_path"].endswith("structure_features.csv")
-    assert "structure_features.csv" in tables
+    assert summary["feature_prefix"] == "desc3d_"
+    assert summary["join_key"] == "structure_id"
+    assert "structure_features.csv" in saved_tables
     assert "preview" in summary
+
+    # Combined table matches the small-molecule convention: bare id join key +
+    # prefix-namespaced numeric descriptor columns.
+    columns = list(saved_tables["structure_features.csv"].columns)
+    assert columns[0] == "structure_id"
+    assert "desc3d_sasa_total_A2" in columns
+    assert all(col == "structure_id" or col.startswith("desc3d_") for col in columns)
+
+
+def test_feature_prefix_override(monkeypatch):
+    """An empty feature_prefix yields bare descriptor columns."""
+    monkeypatch.setattr(
+        feature_module,
+        "_compute_sasa",
+        lambda pdb_text: {"summary": {"sasa_total_A2": 100.0}, "residues": []},
+    )
+    monkeypatch.setattr(feature_module, "_load_atom_array", lambda pdb_text: object())
+    monkeypatch.setattr(feature_module, "_structure_shape", lambda atoms: {"n_residues": 2})
+    monkeypatch.setattr(feature_module, "_geometry_descriptors", lambda atoms: {})
+    monkeypatch.setattr(feature_module, "_secondary_structure_fractions", lambda atoms: {})
+    monkeypatch.setattr(feature_module, "_contact_descriptors", lambda atoms: {})
+    monkeypatch.setattr(feature_module, "_plddt_descriptors", lambda atoms: {})
+
+    saved_tables = {}
+    monkeypatch.setattr(
+        feature_module,
+        "_save_csv_artifact",
+        lambda filename, df, session_state=None: saved_tables.update({filename: df})
+        or {"artifact_path": f"s3://b/{filename}", "artifact_rel_path": f"r/{filename}"},
+    )
+
+    toolkit = StructureFeatureToolkit()
+    toolkit.featurize_structures(_FAKE_PDB, feature_prefix="", return_format="summary")
+
+    columns = list(saved_tables["structure_features.csv"].columns)
+    assert "sasa_total_A2" in columns
+    assert not any(col.startswith("desc3d_") for col in columns)
 
 
 @pytest.mark.skipif(not _HAS_DEPS, reason="requires the 'structure' extra (freesasa, biotite)")
