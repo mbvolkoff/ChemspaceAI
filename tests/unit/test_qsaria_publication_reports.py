@@ -86,6 +86,23 @@ def test_export_publication_report_bundle_writes_session_files(monkeypatch, tmp_
     assert agent.session_state["qsar_report"]["last_result"]["publication_bundle"]["report_id"] == "merck_hic_report"
 
 
+def test_legacy_latex_export_routes_publication_payload_to_bundle(monkeypatch, tmp_path):
+    original_prefix = _reset_storage(monkeypatch, tmp_path)
+    try:
+        agent = DummyAgent()
+        result = QSARReportingToolkit().export_qsar_latex_report(
+            payload=_payload() | {"report_type": "publication"},
+            basename="publication_redirect",
+            agent=agent,
+        )
+    finally:
+        S3.prefix = original_prefix
+
+    assert result["exported"] is True
+    assert set(result["session_files"]) == {"markdown", "latex", "notebook", "payload", "manifest", "zip"}
+    assert result["report_id"] == "publication_redirect"
+
+
 def test_late_attach_publication_report_to_model_updates_metadata(monkeypatch, tmp_path):
     original_prefix = _reset_storage(monkeypatch, tmp_path)
     try:
@@ -135,6 +152,8 @@ def test_qsar_report_prompt_requires_publication_export_and_no_invented_citation
     assert "call `fetch_publication_context_url` first" in instructions
     assert "do not fabricate literature background" in instructions
     assert "call `export_publication_report_bundle` before the final answer" in instructions
+    assert "do not call `build_prediction_report_payload`, `export_qsar_latex_report`" in instructions
+    assert "`report.payload.json` and `artifact_manifest.json`" in instructions
     assert "data/model_assets/internal/<model_id>/artifacts/reports/<report_id>/" in instructions
 
 

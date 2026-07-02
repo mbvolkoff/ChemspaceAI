@@ -759,6 +759,12 @@ class QSARReportingToolkit(Toolkit):
         basename: Optional[str] = None,
         agent: Optional[Agent] = None,
     ) -> Dict[str, Any]:
+        if str(payload.get("report_type") or "").lower() in {"publication", "qsaria_publication"}:
+            return self.export_publication_report_bundle(
+                payload=payload,
+                report_id=basename,
+                agent=agent,
+            )
         root = (
             Path(output_dir).expanduser().resolve()
             if output_dir

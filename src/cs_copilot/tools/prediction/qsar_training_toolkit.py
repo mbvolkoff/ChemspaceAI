@@ -4,9 +4,9 @@
 
 from __future__ import annotations
 
-import time
 import hashlib
 import json
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -990,6 +990,7 @@ class QSARTrainingToolkit(Toolkit):
                 validation_protocol=validation_protocol,
                 validation_strategy=validation_strategy,
                 representation_name=representation_name,
+                explicit_representation=True,
                 activity_cliff_index=activity_cliff_index,
                 activity_cliff_feedback=activity_cliff_feedback,
                 activity_cliff_feedback_loops=activity_cliff_feedback_loops,
@@ -1099,6 +1100,7 @@ class QSARTrainingToolkit(Toolkit):
         validation_protocol: str = "standard_qsar",
         validation_strategy: Optional[Dict[str, Any]] = None,
         representation_name: Optional[str] = None,
+        explicit_representation: bool = False,
         feature_columns: Optional[List[str] | str] = None,
         categorical_feature_columns: Optional[List[str] | str] = None,
         activity_cliff_index: str = "sali",
@@ -1128,6 +1130,9 @@ class QSARTrainingToolkit(Toolkit):
         requested_validation_strategy = (
             validation_strategy if validation_strategy is not None else requested_extra_args.pop("validation_strategy", None)
         )
+        explicit_representation = bool(
+            explicit_representation or requested_extra_args.pop("explicit_representation", False)
+        )
         requested_extra_args.setdefault("validation_protocol", validation_protocol)
 
         if normalized_backend == "chemprop":
@@ -1153,6 +1158,15 @@ class QSARTrainingToolkit(Toolkit):
             result.setdefault("representation_name", "molecular_graph")
             result["candidate_train_csv"] = train_csv
         elif normalized_backend in {"lightgbm", "tabicl"}:
+            inferred_single_standard_representation = (
+                representation_name in AUTOMATIC_TABULAR_REPRESENTATION_NAMES
+                and not explicit_representation
+                and not normalized_feature_columns
+                and requested_validation_strategy is None
+                and validation_protocol in {"standard_qsar", "robust_qsar"}
+            )
+            if inferred_single_standard_representation:
+                representation_name = None
             if (
                 not representation_name
                 and not normalized_feature_columns
@@ -1353,6 +1367,7 @@ class QSARTrainingToolkit(Toolkit):
         target_columns: List[str] | str,
         smiles_column: str = "smiles",
         representation_name: Optional[str] = None,
+        explicit_representation: bool = False,
         feature_columns: Optional[List[str] | str] = None,
         categorical_feature_columns: Optional[List[str] | str] = None,
         validation_protocol: str = "standard_qsar",
@@ -1377,6 +1392,7 @@ class QSARTrainingToolkit(Toolkit):
             validation_protocol=validation_protocol,
             validation_strategy=validation_strategy,
             representation_name=representation_name,
+            explicit_representation=explicit_representation,
             feature_columns=feature_columns,
             categorical_feature_columns=categorical_feature_columns,
             activity_cliff_index=activity_cliff_index,
@@ -1397,6 +1413,7 @@ class QSARTrainingToolkit(Toolkit):
         target_columns: List[str] | str,
         smiles_column: str = "smiles",
         representation_name: Optional[str] = None,
+        explicit_representation: bool = False,
         feature_columns: Optional[List[str] | str] = None,
         validation_protocol: str = "standard_qsar",
         validation_strategy: Optional[Dict[str, Any]] = None,
@@ -1420,6 +1437,7 @@ class QSARTrainingToolkit(Toolkit):
             validation_protocol=validation_protocol,
             validation_strategy=validation_strategy,
             representation_name=representation_name,
+            explicit_representation=explicit_representation,
             feature_columns=feature_columns,
             activity_cliff_index=activity_cliff_index,
             activity_cliff_feedback=activity_cliff_feedback,

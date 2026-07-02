@@ -184,6 +184,86 @@ def test_explicit_combined_representation_does_not_start_campaign(tmp_path, monk
     assert result["recommended_registry_payload"]["model_id"]
 
 
+def test_inferred_morgan_only_standard_qsar_still_runs_tabular_pack(tmp_path, monkeypatch):
+    toolkit = QSARTrainingToolkit()
+    called_representations: list[str] = []
+
+    def fake_prepare(**kwargs):
+        called_representations.append(kwargs["representation_name"])
+        return {
+            "train_csv": str(tmp_path / f"{kwargs['representation_name']}.csv"),
+            "feature_columns": [f"feature_{index:04d}" for index in range(64)],
+            "feature_preparation": {
+                "representation_name": kwargs["representation_name"],
+                "durations": {"total_duration_seconds": 0.1, "steps": []},
+            },
+        }
+
+    def fake_lightgbm_train(**kwargs):
+        return _fake_train_result(
+            tmp_path,
+            backend_name="lightgbm",
+            representation_name=called_representations[-1],
+            validation_protocol=kwargs["validation_protocol"],
+        )
+
+    monkeypatch.setattr(toolkit, "_prepare_tabular_training_dataset", fake_prepare)
+    monkeypatch.setattr(toolkit.lightgbm_toolkit, "train_lightgbm_model", fake_lightgbm_train)
+
+    result = toolkit.train_lightgbm_model(
+        train_csv=str(tmp_path / "train.csv"),
+        task_type="regression",
+        output_dir=str(tmp_path / "out"),
+        target_columns=["Y"],
+        validation_protocol="standard_qsar",
+        representation_name="morgan_only",
+    )
+
+    assert result["campaign_started"] is True
+    assert called_representations == ["rdkit_all", "morgan_only", "morgan_count_only"]
+
+
+def test_explicit_morgan_only_standard_qsar_keeps_single_representation(tmp_path, monkeypatch):
+    toolkit = QSARTrainingToolkit()
+    captured = {}
+
+    def fake_prepare(**kwargs):
+        captured.update(kwargs)
+        return {
+            "train_csv": str(tmp_path / "morgan.csv"),
+            "feature_columns": [f"feature_{index:04d}" for index in range(64)],
+            "feature_preparation": {
+                "representation_name": kwargs["representation_name"],
+                "durations": {"total_duration_seconds": 0.1, "steps": []},
+            },
+        }
+
+    def fake_lightgbm_train(**kwargs):
+        return _fake_train_result(
+            tmp_path,
+            backend_name="lightgbm",
+            representation_name=captured["representation_name"],
+            validation_protocol=kwargs["validation_protocol"],
+        )
+
+    monkeypatch.setattr(toolkit, "_prepare_tabular_training_dataset", fake_prepare)
+    monkeypatch.setattr(toolkit.lightgbm_toolkit, "train_lightgbm_model", fake_lightgbm_train)
+
+    result = toolkit.train_lightgbm_model(
+        train_csv=str(tmp_path / "train.csv"),
+        task_type="regression",
+        output_dir=str(tmp_path / "out"),
+        target_columns=["Y"],
+        validation_protocol="standard_qsar",
+        representation_name="morgan_only",
+        explicit_representation=True,
+    )
+
+    assert "campaign_started" not in result
+    assert captured["representation_name"] == "morgan_only"
+    assert result["representation_name"] == "morgan_only"
+
+
 def test_repeated_holdout_single_representation_returns_registry_payload_for_each_split(tmp_path, monkeypatch):
     toolkit = QSARTrainingToolkit()
 
