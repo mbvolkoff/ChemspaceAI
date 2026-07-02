@@ -69,10 +69,7 @@ _BASIC_RDKIT_DESCRIPTOR_FUNCS = {
     "FractionCSP3": Descriptors.FractionCSP3,
 }
 
-_ALL_RDKIT_DESCRIPTOR_FUNCS = {
-    name: func
-    for name, func in Descriptors._descList
-}
+_ALL_RDKIT_DESCRIPTOR_FUNCS = dict(Descriptors._descList)
 
 
 def _resolve_rdkit_descriptor_funcs(descriptor_set: str) -> Dict[str, Any]:
@@ -81,9 +78,7 @@ def _resolve_rdkit_descriptor_funcs(descriptor_set: str) -> Dict[str, Any]:
         return _BASIC_RDKIT_DESCRIPTOR_FUNCS
     if normalized == "all":
         return _ALL_RDKIT_DESCRIPTOR_FUNCS
-    raise ValueError(
-        "Unsupported descriptor_set. Supported values are 'basic' and 'all'."
-    )
+    raise ValueError("Unsupported descriptor_set. Supported values are 'basic' and 'all'.")
 
 
 def _coerce_n_jobs(n_jobs: Optional[int]) -> int:
@@ -163,9 +158,7 @@ def _normalize_input_columns_to_keep(
     }
     for column in input_columns_to_keep:
         replacement = (
-            "smiles"
-            if str(column) in smiles_aliases or str(column).lower() == "smiles"
-            else column
+            "smiles" if str(column) in smiles_aliases or str(column).lower() == "smiles" else column
         )
         if replacement not in normalized:
             normalized.append(replacement)
@@ -305,7 +298,9 @@ class MolecularFeatureToolkit(Toolkit):
             required_columns=["smiles"],
         )
 
-        output_df = pd.concat([base_df.reset_index(drop=True), feature_df.reset_index(drop=True)], axis=1)
+        output_df = pd.concat(
+            [base_df.reset_index(drop=True), feature_df.reset_index(drop=True)], axis=1
+        )
 
         resolved_output_csv = _resolve_output_csv(output_csv, input_csv, "_morgan_fp.csv")
         with S3.open(resolved_output_csv, "w") as fh:
@@ -444,7 +439,9 @@ class MolecularFeatureToolkit(Toolkit):
         _validate_unique_keys(base_df, join_columns, df_name="base_csv")
 
         if base_columns_to_keep is not None:
-            missing_columns = [column for column in base_columns_to_keep if column not in base_df.columns]
+            missing_columns = [
+                column for column in base_columns_to_keep if column not in base_df.columns
+            ]
             if missing_columns:
                 raise ValueError(f"base_csv is missing requested base columns: {missing_columns}")
             assembled_df = base_df[base_columns_to_keep].copy()
@@ -470,14 +467,22 @@ class MolecularFeatureToolkit(Toolkit):
             _validate_join_columns(feature_df, join_columns, df_name=source_name)
             _validate_unique_keys(feature_df, join_columns, df_name=source_name)
 
-            non_join_columns = [column for column in feature_df.columns if column not in join_columns]
+            non_join_columns = [
+                column for column in feature_df.columns if column not in join_columns
+            ]
             if not non_join_columns:
-                raise ValueError(f"{source_name} does not contain any feature columns beyond join keys {join_columns}.")
+                raise ValueError(
+                    f"{source_name} does not contain any feature columns beyond join keys {join_columns}."
+                )
 
-            colliding_columns = [column for column in non_join_columns if column in assembled_df.columns]
+            colliding_columns = [
+                column for column in non_join_columns if column in assembled_df.columns
+            ]
             if colliding_columns:
                 if drop_duplicate_feature_columns:
-                    non_join_columns = [column for column in non_join_columns if column not in colliding_columns]
+                    non_join_columns = [
+                        column for column in non_join_columns if column not in colliding_columns
+                    ]
                 else:
                     raise ValueError(
                         f"{source_name} has feature columns that already exist in the assembled dataset: {colliding_columns}"

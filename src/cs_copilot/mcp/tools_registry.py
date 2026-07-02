@@ -16,6 +16,7 @@ from .tool_adapter import ToolSpec
 from .tool_specs import (
     chembl,
     chemistry,
+    desc1d,
     design,
     gtm,
     llm,
@@ -24,6 +25,7 @@ from .tool_specs import (
     robustness,
     session,
     skills,
+    structure,
     synplanner,
     workflow,
 )
@@ -49,7 +51,9 @@ def iter_specs() -> Iterable[ToolSpec]:
     yield from _with_group(pandas.SPECS, "pandas")
     yield from _with_group(design.MOLECULAR_SPECS, "molecular_design")
     yield from _with_group(design.PEPTIDE_SPECS, "peptide_design")
+    yield from _with_group(structure.SPECS, "structure")
     yield from _with_group(synplanner.SPECS, "synplanner")
+    yield from _with_group(desc1d.SPECS, "desc1d")
 
 
 def all_specs() -> List[ToolSpec]:

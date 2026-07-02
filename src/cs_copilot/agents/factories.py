@@ -21,17 +21,21 @@ from cs_copilot.tools import (
     ChemblToolkit,
     ChemicalSimilarityToolkit,
     DatasetCurationToolkit,
+    Desc1DSequenceFeatureToolkit,
     EnsembleToolkit,
     GTMToolkit,
+    ModelRegistryToolkit,
     MolecularDesignerToolkit,
     MolecularFeatureToolkit,
     PeptideDesignerToolkit,
     PointerPandasTools,
     PredictionInferenceToolkit,
     QSARReportingToolkit,
-    ModelRegistryToolkit,
     QSARTrainingToolkit,
     SessionMemoryToolkit,
+    StructureFeatureToolkit,
+    StructurePredictionToolkit,
+    StructureQSARToolkit,
     SynPlannerToolkit,
     build_default_prediction_backends,
     # SessionToolkit,
@@ -43,6 +47,7 @@ from cs_copilot.tools import (
 from cs_copilot.tools.analysis import RobustnessAnalysisToolkit
 
 from .prompts import (
+    BIOINFORMATICS_INSTRUCTIONS,
     CHEMBL_INSTRUCTIONS,
     CHEMOINFORMATICIAN_INSTRUCTIONS,  # Comprehensive chemoinformatics analysis
     DATASET_CURATION_INSTRUCTIONS,
@@ -719,6 +724,53 @@ class DatasetCurationFactory(BaseAgentFactory):
                     "last_result": {},
                     "history": [],
                 }
+            },
+        )
+
+
+class BioinformaticsFactory(BaseAgentFactory):
+    """Factory for the protein-sequence bioinformatics prep agent.
+
+    Owns the sequence -> 3D structure -> descriptors -> training-ready table prep
+    for QSAR. It is a member of the QSAR team and feeds the shared training /
+    inference / report members; it does not train or evaluate models itself. This
+    is the natural home to grow future protein tooling (ESM2 embeddings,
+    developability/liability flags, alignment/MSA).
+    """
+
+    agent_type = "bioinformatics"
+
+    def get_agent_config(self) -> AgentConfig:
+        return AgentConfig(
+            name="bioinformatics_agent",
+            description="""
+            You are a specialized bioinformatics preparation assistant for QSAR.
+            Your role is to take protein/peptide amino-acid sequences (optionally
+            with activity labels), curate them, and turn them into an ML-ready
+            feature table via one of two paths: (a) fold into 3D structures and
+            compute `desc3d_` descriptors keyed on structure_id, or (b) compute
+            1D sequence-only descriptors (whole-sequence physicochemistry,
+            CDR-aware features, ISIDASeq) for VHH/antibody heavy sequences keyed
+            on sequence_id. Either path produces a training- or inference-ready
+            table that plugs into the shared QSAR training and inference
+            machinery. You do not train, register, or report models yourself.
+            """,
+            tools=[
+                StructureQSARToolkit(),
+                StructurePredictionToolkit(),
+                StructureFeatureToolkit(),
+                Desc1DSequenceFeatureToolkit(),
+                PointerPandasTools(),
+            ],
+            instructions=BIOINFORMATICS_INSTRUCTIONS,
+            session_state={
+                "structure_qsar_labels": {},
+                "structure_qsar_dataset": {},
+                "structure_qsar_inference": {},
+                "bioinformatics": {
+                    "last_request": {},
+                    "last_result": {},
+                },
             },
         )
 

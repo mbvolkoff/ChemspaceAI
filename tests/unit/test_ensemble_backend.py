@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from cs_copilot.tools.prediction.backend import (
+    InvalidPredictionInputError,
     PredictionBackend,
     PredictionModelRecord,
     PredictionTaskSpec,
@@ -36,9 +37,13 @@ class FakeBackend(PredictionBackend):
             raise ValueError("missing")
         return path
 
-    def predict_from_csv(self, input_csv, model_record, preds_path, *, return_uncertainty=False, extra_args=None):
+    def predict_from_csv(
+        self, input_csv, model_record, preds_path, *, return_uncertainty=False, extra_args=None
+    ):
         df = pd.read_csv(input_csv)
-        pd.DataFrame({"prediction": df["x"].astype(float) + self.offset}).to_csv(preds_path, index=False)
+        pd.DataFrame({"prediction": df["x"].astype(float) + self.offset}).to_csv(
+            preds_path, index=False
+        )
         return {"predictions_path": preds_path}
 
     def train_model(self, train_csv, output_dir, task, *, extra_args=None):
@@ -48,9 +53,13 @@ class FakeBackend(PredictionBackend):
 class TabularFakeBackend(FakeBackend):
     backend_name = "fake_tabular"
 
-    def predict_from_csv(self, input_csv, model_record, preds_path, *, return_uncertainty=False, extra_args=None):
+    def predict_from_csv(
+        self, input_csv, model_record, preds_path, *, return_uncertainty=False, extra_args=None
+    ):
         df = pd.read_csv(input_csv)
-        pd.DataFrame({"prediction": df["fp_0000"].astype(float) + self.offset}).to_csv(preds_path, index=False)
+        pd.DataFrame({"prediction": df["fp_0000"].astype(float) + self.offset}).to_csv(
+            preds_path, index=False
+        )
         return {"predictions_path": preds_path}
 
 
@@ -129,14 +138,22 @@ def test_ensemble_backend_predicts_component_columns(tmp_path):
                         "component_slug": "a",
                         "backend_name": "fake",
                         "model_path": str(model_a),
-                        "task": {"task_type": "regression", "smiles_columns": ["smiles"], "target_columns": ["pEC50"]},
+                        "task": {
+                            "task_type": "regression",
+                            "smiles_columns": ["smiles"],
+                            "target_columns": ["pEC50"],
+                        },
                     },
                     {
                         "model_id": "b",
                         "component_slug": "b",
                         "backend_name": "fake2",
                         "model_path": str(model_b),
-                        "task": {"task_type": "regression", "smiles_columns": ["smiles"], "target_columns": ["pEC50"]},
+                        "task": {
+                            "task_type": "regression",
+                            "smiles_columns": ["smiles"],
+                            "target_columns": ["pEC50"],
+                        },
                     },
                 ],
             }
@@ -198,7 +215,11 @@ def test_ensemble_backend_uses_capabilities_for_tabular_preparation(tmp_path):
                             "representation_name": "morgan_only",
                             "feature_columns": ["fp_0000"],
                         },
-                        "task": {"task_type": "regression", "smiles_columns": ["smiles"], "target_columns": ["pEC50"]},
+                        "task": {
+                            "task_type": "regression",
+                            "smiles_columns": ["smiles"],
+                            "target_columns": ["pEC50"],
+                        },
                     },
                 ],
             }
@@ -211,7 +232,9 @@ def test_ensemble_backend_uses_capabilities_for_tabular_preparation(tmp_path):
 
     def fake_morgan(input_csv, smiles_column="smiles", output_csv=None, **kwargs):
         source = pd.read_csv(input_csv)
-        pd.DataFrame({"smiles": source["smiles"], "fp_0000": [5.0, 7.0]}).to_csv(output_csv, index=False)
+        pd.DataFrame({"smiles": source["smiles"], "fp_0000": [5.0, 7.0]}).to_csv(
+            output_csv, index=False
+        )
         return {"output_csv": output_csv}
 
     backend.feature_toolkit = SimpleNamespace(smiles_to_morgan_fingerprints=fake_morgan)
@@ -245,7 +268,11 @@ def test_ensemble_backend_rejects_configured_backend_without_capabilities(tmp_pa
                         "component_slug": "uncap",
                         "backend_name": "uncap",
                         "model_path": str(model_path),
-                        "task": {"task_type": "regression", "smiles_columns": ["smiles"], "target_columns": ["pEC50"]},
+                        "task": {
+                            "task_type": "regression",
+                            "smiles_columns": ["smiles"],
+                            "target_columns": ["pEC50"],
+                        },
                     },
                 ],
             }
@@ -261,7 +288,7 @@ def test_ensemble_backend_rejects_configured_backend_without_capabilities(tmp_pa
 def test_ensemble_backend_rejects_invalid_json(tmp_path):
     path = tmp_path / "ensemble.json"
     path.write_text(json.dumps({"schema_version": 1, "ensemble_kind": "wrong", "components": []}))
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidPredictionInputError, match="Unsupported ensemble_kind"):
         EnsembleBackend(backends={}).validate_model_path(str(path))
 
 
@@ -288,7 +315,10 @@ def test_create_ensemble_from_catalog_persists_evidence(tmp_path, monkeypatch):
                 "robust_stable",
                 "fake2",
                 model_b,
-                known_metrics={"random": {"r2_mean": 0.58, "r2_std": 0.02}, "scaffold": {"r2": 0.59}},
+                known_metrics={
+                    "random": {"r2_mean": 0.58, "r2_std": 0.02},
+                    "scaffold": {"r2": 0.59},
+                },
                 training_data_summary={"validation_protocol": "robust_qsar"},
                 inference_profile={"representation_name": "molecular_graph"},
             ),
@@ -327,7 +357,9 @@ def test_create_ensemble_rejects_incompatible_and_warns_ablation(tmp_path, monke
         model_b,
         inference_profile={"representation_name": "morgan_only"},
     )
-    catalog = PredictionModelCatalog(records=[deprecated, ablation], source_path=tmp_path / "catalog.json")
+    catalog = PredictionModelCatalog(
+        records=[deprecated, ablation], source_path=tmp_path / "catalog.json"
+    )
     catalog.save()
     toolkit = EnsembleToolkit(catalog=catalog)
     toolkit.backends = {"fake": FakeBackend(0)}
@@ -365,7 +397,9 @@ def test_evaluate_ensemble_appends_evaluations_and_writes_artifacts(tmp_path, mo
     )
     created = toolkit.create_ensemble_from_catalog("pEC50")
     test_csv = tmp_path / "test.csv"
-    pd.DataFrame({"smiles": ["CC", "CCC"], "x": [1.0, 2.0], "pEC50": [2.0, 3.0]}).to_csv(test_csv, index=False)
+    pd.DataFrame({"smiles": ["CC", "CCC"], "x": [1.0, 2.0], "pEC50": [2.0, 3.0]}).to_csv(
+        test_csv, index=False
+    )
 
     first = toolkit.evaluate_ensemble_on_dataset(created["model_id"], str(test_csv), "pEC50")
     second = toolkit.evaluate_ensemble_on_dataset(
@@ -380,4 +414,7 @@ def test_evaluate_ensemble_appends_evaluations_and_writes_artifacts(tmp_path, mo
     assert first["ensemble_metrics"]["rmse"] == 0.0
     payload = json.loads(Path(created["model_path"]).read_text())
     assert len(payload["evaluations"]) == 2
-    assert payload["evaluations"][0]["evaluation_id"] != payload["evaluations"][1]["evaluation_id"] or second
+    assert (
+        payload["evaluations"][0]["evaluation_id"] != payload["evaluations"][1]["evaluation_id"]
+        or second
+    )

@@ -1,0 +1,30 @@
+slug: vhh-sequence-featurization
+title: VHH sequence featurization
+summary: Build sequence-only VHH feature tables from full sequences, CDR annotations, and optional ISIDASeq descriptors.
+status: stable
+tags:
+  - vhh
+  - antibody
+  - sequence-features
+keywords:
+  - VHH
+  - nanobody
+  - HIC
+  - CDR hydrophobicity
+  - ISIDASeq
+preflight_tools:
+  - skill_fetch
+required_tools:
+  - desc1d_basic_sequence_features
+  - desc1d_extract_abnumber_cdrs
+  - desc1d_cdr_physchem_features
+optional_tools:
+  - desc1d_extract_biophi_cdrs
+  - desc1d_isidaseq_features
+  - desc1d_build_sequence_feature_matrix
+expected_artifacts:
+  - desc1d_basic_sequence_features_csv
+  - desc1d_cdr_wide_csv
+  - desc1d_cdr_physchem_features_csv
+  - desc1d_sequence_feature_matrix_csv
+recommended_prompt: desc1d_sequence_featurization

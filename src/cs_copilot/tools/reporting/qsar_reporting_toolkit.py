@@ -173,7 +173,12 @@ def _payload_to_markdown(payload: Dict[str, Any]) -> str:
                 caption = block.get("caption") or block_title or "Figure"
                 lines.extend([f"**{caption}**", ""])
                 for figure in block.get("items") or block.get("figures") or []:
-                    path = figure.get("path") or figure.get("image_path") or figure.get("artifact_path") or ""
+                    path = (
+                        figure.get("path")
+                        or figure.get("image_path")
+                        or figure.get("artifact_path")
+                        or ""
+                    )
                     figure_caption = figure.get("caption") or figure.get("name") or "Figure"
                     if path:
                         lines.extend([f"![{figure_caption}]({path})", ""])
@@ -282,7 +287,11 @@ def _sanitize_publication_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 lead = re.match(r"^\*\*([^*]+)\*\*", text.strip())
                 if lead and _publication_body_drop_text(lead.group(1)):
                     continue
-                text = _strip_publication_sentences(text) if _publication_body_drop_text(text) else text
+                text = (
+                    _strip_publication_sentences(text)
+                    if _publication_body_drop_text(text)
+                    else text
+                )
                 if not text.strip():
                     continue
                 block = {**block, "text": text}
@@ -299,7 +308,12 @@ def _repair_publication_table_block(block: Dict[str, Any]) -> Dict[str, Any]:
     if str(block.get("type") or "").lower() != "table":
         return block
     rows = block.get("rows") or []
-    if block.get("columns") or not rows or not isinstance(rows[0], (list, tuple)) or len(rows[0]) <= 1:
+    if (
+        block.get("columns")
+        or not rows
+        or not isinstance(rows[0], (list, tuple))
+        or len(rows[0]) <= 1
+    ):
         return block
     return {**block, "columns": [str(cell) for cell in rows[0]], "rows": rows[1:]}
 
@@ -310,8 +324,7 @@ def _prepare_publication_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     metadata.setdefault("generated_date", _utc_stamp())
     for section in payload.get("sections", []) or []:
         section["blocks"] = [
-            _repair_publication_table_block(block)
-            for block in section.get("blocks", []) or []
+            _repair_publication_table_block(block) for block in section.get("blocks", []) or []
         ]
     return payload
 
@@ -326,7 +339,9 @@ def _block_text(block: Dict[str, Any]) -> str:
     return ""
 
 
-def _markdown_to_payload(markdown: str, *, report_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+def _markdown_to_payload(
+    markdown: str, *, report_id: str, title: Optional[str] = None
+) -> Dict[str, Any]:
     first_heading = None
     for line in markdown.splitlines():
         if line.startswith("#"):
@@ -373,8 +388,7 @@ def _heading_key(value: Any) -> str:
 
 def _merge_figure_blocks(source: Dict[str, Any], target: Dict[str, Any]) -> None:
     target_by_title = {
-        _heading_key(section.get("title")): section
-        for section in target.get("sections", []) or []
+        _heading_key(section.get("title")): section for section in target.get("sections", []) or []
     }
     fallback = target_by_title.get("results")
     if fallback is None:
@@ -388,7 +402,9 @@ def _merge_figure_blocks(source: Dict[str, Any], target: Dict[str, Any]) -> None
                 target_section.setdefault("blocks", []).append(copy.deepcopy(block))
 
 
-def _plot_artifacts_from_metadata_path(metadata_path: Optional[str], model_root: Optional[str]) -> Dict[str, str]:
+def _plot_artifacts_from_metadata_path(
+    metadata_path: Optional[str], model_root: Optional[str]
+) -> Dict[str, str]:
     candidates = [Path(metadata_path).expanduser()] if metadata_path else []
     if model_root:
         candidates.append(Path(model_root).expanduser() / "metadata.json")
@@ -396,7 +412,11 @@ def _plot_artifacts_from_metadata_path(metadata_path: Optional[str], model_root:
         if not candidate.exists():
             continue
         metadata = json.loads(candidate.read_text(encoding="utf-8"))
-        plots = metadata.get("plot_artifacts") or metadata.get("artifacts", {}).get("plot_artifacts") or {}
+        plots = (
+            metadata.get("plot_artifacts")
+            or metadata.get("artifacts", {}).get("plot_artifacts")
+            or {}
+        )
         if plots:
             return {str(key): str(value) for key, value in plots.items()}
     return {}
@@ -515,29 +535,32 @@ def _auto_add_publication_parity_figures(
 
 
 def _notebook_json(markdown: str, *, title: str) -> str:
-    return json.dumps(
-        {
-            "cells": [
-                {
-                    "cell_type": "markdown",
-                    "metadata": {},
-                    "source": [f"# {title}\n\n", *markdown.splitlines(keepends=True)],
-                }
-            ],
-            "metadata": {
-                "kernelspec": {
-                    "display_name": "Python 3",
-                    "language": "python",
-                    "name": "python3",
+    return (
+        json.dumps(
+            {
+                "cells": [
+                    {
+                        "cell_type": "markdown",
+                        "metadata": {},
+                        "source": [f"# {title}\n\n", *markdown.splitlines(keepends=True)],
+                    }
+                ],
+                "metadata": {
+                    "kernelspec": {
+                        "display_name": "Python 3",
+                        "language": "python",
+                        "name": "python3",
+                    },
+                    "language_info": {"name": "python"},
                 },
-                "language_info": {"name": "python"},
+                "nbformat": 4,
+                "nbformat_minor": 5,
             },
-            "nbformat": 4,
-            "nbformat_minor": 5,
-        },
-        indent=2,
-        ensure_ascii=False,
-    ) + "\n"
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n"
+    )
 
 
 def _write_session_file(rel_path: str, data: str | bytes, mode: str) -> str:
@@ -576,7 +599,9 @@ def _publication_figure_files(
             if block.get("type") not in {"figure", "figures", "figure_grid"}:
                 continue
             for figure in block.get("items") or block.get("figures") or []:
-                source = figure.get("path") or figure.get("image_path") or figure.get("artifact_path")
+                source = (
+                    figure.get("path") or figure.get("image_path") or figure.get("artifact_path")
+                )
                 if not source:
                     continue
                 if str(source).startswith("figures/"):
@@ -587,7 +612,9 @@ def _publication_figure_files(
                     figure["image_path"] = str(source)
                     continue
                 suffix = Path(str(source)).suffix or ".png"
-                filename = f"figures/{counter:02d}_{sanitize_path_part(Path(str(source)).stem)}{suffix}"
+                filename = (
+                    f"figures/{counter:02d}_{sanitize_path_part(Path(str(source)).stem)}{suffix}"
+                )
                 files[filename] = _read_file_ref(str(source))
                 figure["path"] = filename
                 figure["image_path"] = filename
@@ -676,7 +703,9 @@ def attach_publication_bundle_to_model(
             model_files[kind] = _relative_to_model_root(target, root)
 
     if model_files:
-        resolved_metadata_path = Path(metadata_path).expanduser().resolve() if metadata_path else root / "metadata.json"
+        resolved_metadata_path = (
+            Path(metadata_path).expanduser().resolve() if metadata_path else root / "metadata.json"
+        )
         _update_model_metadata(
             metadata_path=resolved_metadata_path,
             model_root=root,
@@ -727,12 +756,16 @@ def _extract_validation_summary(
 
     protocol_name = _first_non_empty(
         metadata_payload.get("validation_protocol") if metadata_payload else None,
-        (metadata_payload.get("training_data") or {}).get("validation_protocol")
-        if metadata_payload
-        else None,
-        getattr(record, "training_data_summary", {}).get("validation_protocol")
-        if record is not None
-        else None,
+        (
+            (metadata_payload.get("training_data") or {}).get("validation_protocol")
+            if metadata_payload
+            else None
+        ),
+        (
+            getattr(record, "training_data_summary", {}).get("validation_protocol")
+            if record is not None
+            else None
+        ),
     )
 
     scaffold_metrics = (
@@ -785,7 +818,9 @@ def _extract_validation_summary(
     return {
         "protocol": str(protocol_name) if protocol_name else None,
         "reference_split": reference_label,
-        "reference_metrics": _format_metric_triplet(reference_metrics) if reference_metrics else None,
+        "reference_metrics": (
+            _format_metric_triplet(reference_metrics) if reference_metrics else None
+        ),
         "random_metrics": random_summary,
     }
 
@@ -849,7 +884,9 @@ class QSARReportingToolkit(Toolkit):
                         table_block[key] = block[key]
                 section.setdefault("blocks", []).append(table_block)
             elif block_type in {"bullets", "list"}:
-                add_bullets_block(section, title=block.get("title", ""), items=block.get("items", []))
+                add_bullets_block(
+                    section, title=block.get("title", ""), items=block.get("items", [])
+                )
             elif block_type == "kv_list":
                 add_kv_block(section, title=block.get("title", ""), items=block.get("items", []))
             elif block_type == "files":
@@ -902,11 +939,7 @@ class QSARReportingToolkit(Toolkit):
             if candidate in df.columns:
                 target_column = candidate
         if target_column is None:
-            non_aux = [
-                column
-                for column in df.columns
-                if column not in {"smiles", *ad_columns}
-            ]
+            non_aux = [column for column in df.columns if column not in {"smiles", *ad_columns}]
             target_column = non_aux[0] if non_aux else None
 
         reliability_map = {
@@ -939,9 +972,16 @@ class QSARReportingToolkit(Toolkit):
         model_section = add_section(payload, title="Modele utilise")
         model_items: List[List[str]] = [
             ["Identifiant", model_id or "non_disponible"],
-            ["Nom d'affichage", getattr(record, "display_name", None) or (model_id or "non_disponible")],
+            [
+                "Nom d'affichage",
+                getattr(record, "display_name", None) or (model_id or "non_disponible"),
+            ],
             ["Statut de gouvernance", getattr(record, "status", None) or "non_disponible"],
-            ["Backend", getattr(record, "backend_name", None) or latest.get("backend_name", "non_disponible")],
+            [
+                "Backend",
+                getattr(record, "backend_name", None)
+                or latest.get("backend_name", "non_disponible"),
+            ],
         ]
         if record and record.task.task_type:
             model_items.append(["Type de tache", record.task.task_type])
@@ -956,7 +996,9 @@ class QSARReportingToolkit(Toolkit):
                 if metadata_payload.get("trained_date"):
                     model_items.append(["Date de l'entrainement", metadata_payload["trained_date"]])
                 if metadata_payload.get("trained_time"):
-                    model_items.append(["Heure de l'entrainement", metadata_payload["trained_time"]])
+                    model_items.append(
+                        ["Heure de l'entrainement", metadata_payload["trained_time"]]
+                    )
             except Exception:
                 metadata_payload = {}
 
@@ -1034,7 +1076,13 @@ class QSARReportingToolkit(Toolkit):
                 )
         else:
             ad_rows.append(
-                ["non_disponible", str(len(df)), "100%", "Non disponible", "Statut AD non disponible"]
+                [
+                    "non_disponible",
+                    str(len(df)),
+                    "100%",
+                    "Non disponible",
+                    "Statut AD non disponible",
+                ]
             )
         add_table_block(
             ad_section,
@@ -1091,7 +1139,13 @@ class QSARReportingToolkit(Toolkit):
         )
 
         files_section = add_section(payload, title="Fichier de resultats complet")
-        file_items = [{"label": "CSV des predictions", "path": str(Path(preds_path).resolve()), "kind": "prediction_csv"}]
+        file_items = [
+            {
+                "label": "CSV des predictions",
+                "path": str(Path(preds_path).resolve()),
+                "kind": "prediction_csv",
+            }
+        ]
         add_files_block(files_section, title="Fichier de resultats complet", items=file_items)
 
         recommendations_section = add_section(payload, title="Recommandations d'utilisation")
@@ -1128,7 +1182,9 @@ class QSARReportingToolkit(Toolkit):
         root = (
             Path(output_dir).expanduser().resolve()
             if output_dir
-            else Path(S3.path(operation_rel_path(OutputOperation.REPORTS, "qsaria_publication"))).resolve()
+            else Path(
+                S3.path(operation_rel_path(OutputOperation.REPORTS, "qsaria_publication"))
+            ).resolve()
         )
         root.mkdir(parents=True, exist_ok=True)
         name = basename or f"{payload.get('report_type', 'qsar_report')}_report"
@@ -1223,8 +1279,14 @@ class QSARReportingToolkit(Toolkit):
             session_state=getattr(agent, "session_state", None),
         )
         title = str(payload.get("title") or "QSARIA publication report")
-        latex_payload, figure_files = _publication_figure_files(payload, report_dir=Path(S3.path(rel_dir)))
-        markdown = _payload_to_markdown(latex_payload) if figure_files else (report_markdown or _payload_to_markdown(latex_payload))
+        latex_payload, figure_files = _publication_figure_files(
+            payload, report_dir=Path(S3.path(rel_dir))
+        )
+        markdown = (
+            _payload_to_markdown(latex_payload)
+            if figure_files
+            else (report_markdown or _payload_to_markdown(latex_payload))
+        )
         latex = render_report_payload_to_latex(latex_payload)
         notebook = _notebook_json(markdown, title=title)
         payload_json = json.dumps(latex_payload, indent=2, ensure_ascii=False) + "\n"
@@ -1259,7 +1321,9 @@ class QSARReportingToolkit(Toolkit):
             "latex": _write_session_file(f"{rel_dir}/report.tex", latex, "w"),
             "notebook": _write_session_file(f"{rel_dir}/report.ipynb", notebook, "w"),
             "payload": _write_session_file(f"{rel_dir}/report.payload.json", payload_json, "w"),
-            "manifest": _write_session_file(f"{rel_dir}/artifact_manifest.json", manifest_json, "w"),
+            "manifest": _write_session_file(
+                f"{rel_dir}/artifact_manifest.json", manifest_json, "w"
+            ),
             "zip": _write_session_file(
                 f"{rel_dir}/publication_report_bundle.zip",
                 files["publication_report_bundle.zip"],
@@ -1282,7 +1346,8 @@ class QSARReportingToolkit(Toolkit):
         if model_root:
             result["model_attachment"] = attach_publication_bundle_to_model(
                 bundle=result,
-                model_id=model_id or str((payload.get("metadata") or {}).get("model_id") or resolved_report_id),
+                model_id=model_id
+                or str((payload.get("metadata") or {}).get("model_id") or resolved_report_id),
                 model_root=model_root,
                 metadata_path=metadata_path,
             )

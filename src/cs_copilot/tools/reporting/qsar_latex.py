@@ -141,17 +141,23 @@ def escape_latex(text: Any) -> str:
 
 def _report_language(payload: Dict[str, Any]) -> str:
     metadata = payload.get("metadata", {}) or {}
-    raw = str(
-        metadata.get("language")
-        or metadata.get("report_language")
-        or metadata.get("REPORT_LANGUAGE")
-        or ""
-    ).strip().lower()
+    raw = (
+        str(
+            metadata.get("language")
+            or metadata.get("report_language")
+            or metadata.get("REPORT_LANGUAGE")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
     if raw.startswith(("en", "english", "anglais")):
         return "english"
     if raw.startswith(("fr", "french", "francais", "français")):
         return "french"
-    headings = " ".join(str(section.get("title", "")) for section in payload.get("sections", []) or [])
+    headings = " ".join(
+        str(section.get("title", "")) for section in payload.get("sections", []) or []
+    )
     headings = f"{payload.get('title', '')} {headings}".lower()
     if "materials and methods" in headings or ("results" in headings and "discussion" in headings):
         return "english"
@@ -250,29 +256,33 @@ def _render_table(
         for row in normalized_rows
     )
     return "\n".join(
-        [line for line in [
-            r"\renewcommand{\arraystretch}{1.2}",
-            r"\begingroup",
-            r"\small",
-            rf"\setlength{{\tabcolsep}}{{{spacing}}}",
-            r"\begin{longtable}{" + colspec + "}",
-            (
-                r"\caption{"
-                + _render_inline_markdown(caption)
-                + "}"
-                + (r"\label{" + _latex_label(label) + "}" if label else "")
-                + r"\\"
-                if caption
-                else ""
-            ),
-            r"\toprule",
-            header,
-            r"\midrule",
-            body_rows or rf"\multicolumn{{{num_cols}}}{{l}}{{Aucune donnee disponible}} \\",
-            r"\bottomrule",
-            r"\end{longtable}",
-            r"\endgroup",
-        ] if line]
+        [
+            line
+            for line in [
+                r"\renewcommand{\arraystretch}{1.2}",
+                r"\begingroup",
+                r"\small",
+                rf"\setlength{{\tabcolsep}}{{{spacing}}}",
+                r"\begin{longtable}{" + colspec + "}",
+                (
+                    r"\caption{"
+                    + _render_inline_markdown(caption)
+                    + "}"
+                    + (r"\label{" + _latex_label(label) + "}" if label else "")
+                    + r"\\"
+                    if caption
+                    else ""
+                ),
+                r"\toprule",
+                header,
+                r"\midrule",
+                body_rows or rf"\multicolumn{{{num_cols}}}{{l}}{{Aucune donnee disponible}} \\",
+                r"\bottomrule",
+                r"\end{longtable}",
+                r"\endgroup",
+            ]
+            if line
+        ]
     )
 
 
@@ -318,13 +328,17 @@ def _render_figure_grid(block: Dict[str, Any]) -> str:
     if len(figures) == 1:
         figure = figures[0]
         path = figure.get("path") or figure.get("image_path") or figure.get("artifact_path") or ""
-        lines.append(r"\includegraphics[width=0.86\textwidth,keepaspectratio]{" + _latex_path(path) + "}")
+        lines.append(
+            r"\includegraphics[width=0.86\textwidth,keepaspectratio]{" + _latex_path(path) + "}"
+        )
         figure_caption = figure.get("caption") or figure.get("name") or ""
         if figure_caption:
             lines.append(r"\panelcaption{A}{" + _render_inline_markdown(figure_caption) + "}")
     else:
         for index, figure in enumerate(figures[:2]):
-            path = figure.get("path") or figure.get("image_path") or figure.get("artifact_path") or ""
+            path = (
+                figure.get("path") or figure.get("image_path") or figure.get("artifact_path") or ""
+            )
             label = figure.get("panel") or chr(ord("A") + index)
             figure_caption = figure.get("caption") or figure.get("name") or ""
             lines.extend(
@@ -369,7 +383,9 @@ def _render_inline_markdown(text: Any) -> str:
     return "".join(rendered)
 
 
-def _markdown_table(lines: List[str], start: int, *, caption: str | None = None) -> tuple[str, int] | None:
+def _markdown_table(
+    lines: List[str], start: int, *, caption: str | None = None
+) -> tuple[str, int] | None:
     if start + 1 >= len(lines):
         return None
     first = lines[start].strip()
@@ -398,7 +414,10 @@ def _markdown_table(lines: List[str], start: int, *, caption: str | None = None)
         if caption_match:
             caption = caption_match.group(1).strip()
             cursor = caption_cursor + 1
-    return _render_table(columns, rows, caption=caption, label=f"tab:{caption}" if caption else None), cursor
+    return (
+        _render_table(columns, rows, caption=caption, label=f"tab:{caption}" if caption else None),
+        cursor,
+    )
 
 
 def _render_markdown_text(text: Any, *, compact_publication: bool = False) -> str:
@@ -412,7 +431,9 @@ def _render_markdown_text(text: Any, *, compact_publication: bool = False) -> st
 
     def flush_paragraph() -> None:
         if paragraph:
-            output.append(_render_inline_markdown(" ".join(item.strip() for item in paragraph).strip()) + "\n")
+            output.append(
+                _render_inline_markdown(" ".join(item.strip() for item in paragraph).strip()) + "\n"
+            )
             paragraph.clear()
 
     def flush_bullets() -> None:
@@ -464,7 +485,11 @@ def _render_markdown_text(text: Any, *, compact_publication: bool = False) -> st
                 skipping_subsection = True
                 cursor += 1
                 continue
-            command = r"\section*" if compact_publication and _plain_heading(heading) == "references" else r"\subsection*"
+            command = (
+                r"\section*"
+                if compact_publication and _plain_heading(heading) == "references"
+                else r"\subsection*"
+            )
             output.append(command + "{" + escape_latex(heading) + "}")
             pending_table_caption = heading
             cursor += 1
@@ -539,8 +564,7 @@ def render_report_payload_to_latex(payload: Dict[str, Any]) -> str:
     compact_publication = _is_compact_publication(payload)
     sections = payload.get("sections", []) or []
     has_intro_section = any(
-        _plain_heading(section.get("title")) == "introduction"
-        for section in sections
+        _plain_heading(section.get("title")) == "introduction" for section in sections
     )
 
     parts.extend(
@@ -558,9 +582,7 @@ def render_report_payload_to_latex(payload: Dict[str, Any]) -> str:
 
     if metadata.get("final_status"):
         parts.append(
-            r"\noindent\textbf{Statut final :} "
-            + escape_latex(metadata["final_status"])
-            + "\n"
+            r"\noindent\textbf{Statut final :} " + escape_latex(metadata["final_status"]) + "\n"
         )
 
     for section in sections:

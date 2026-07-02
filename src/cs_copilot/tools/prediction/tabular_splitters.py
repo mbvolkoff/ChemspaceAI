@@ -87,7 +87,7 @@ def _group_balanced_split_payload(
         assigned["train"].extend(remainder)
 
     for split_name in assigned:
-        assigned[split_name] = sorted(set(int(i) for i in assigned[split_name]))
+        assigned[split_name] = sorted({int(i) for i in assigned[split_name]})
 
     return [assigned]
 
@@ -104,7 +104,9 @@ def _feature_cluster_labels(
     if missing:
         raise InvalidPredictionInputError(f"KMeans split is missing feature columns: {missing}")
     n_rows = len(df)
-    matrix = df[feature_columns].apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(dtype=float)
+    matrix = (
+        df[feature_columns].apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(dtype=float)
+    )
     scaled = StandardScaler().fit_transform(matrix)
     n_clusters = max(3, min(20, int(math.sqrt(max(n_rows, 1) / 2.0))))
     n_clusters = min(n_clusters, n_rows)

@@ -3,8 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from cs_copilot.tools.prediction.backend import InvalidPredictionInputError, PredictionTaskSpec
 import cs_copilot.tools.prediction.lightgbm_backend as lightgbm_backend_module
+from cs_copilot.tools.prediction.backend import InvalidPredictionInputError, PredictionTaskSpec
 from cs_copilot.tools.prediction.lightgbm_backend import LightGBMBackend
 
 
@@ -18,7 +18,9 @@ def test_select_feature_columns_auto_includes_explicit_categorical_columns():
             "series": ["A", "B"],
         }
     )
-    task = PredictionTaskSpec(task_type="regression", smiles_columns=["smiles"], target_columns=["Y"])
+    task = PredictionTaskSpec(
+        task_type="regression", smiles_columns=["smiles"], target_columns=["Y"]
+    )
 
     feature_columns, categorical_feature_columns = backend._select_feature_columns(
         df,
@@ -39,7 +41,9 @@ def test_select_feature_columns_rejects_non_numeric_non_categorical_explicit_col
             "series": ["A", "B"],
         }
     )
-    task = PredictionTaskSpec(task_type="regression", smiles_columns=["smiles"], target_columns=["Y"])
+    task = PredictionTaskSpec(
+        task_type="regression", smiles_columns=["smiles"], target_columns=["Y"]
+    )
 
     with pytest.raises(InvalidPredictionInputError):
         backend._select_feature_columns(

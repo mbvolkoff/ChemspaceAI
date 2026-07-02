@@ -53,7 +53,9 @@ def example_1_simple_tracking():
 
         # Track an agent execution
         with tracker.track_agent_run(
-            agent_name="ChEMBL Downloader", prompt="Download compounds for EGFR", agent_type="chembl"
+            agent_name="ChEMBL Downloader",
+            prompt="Download compounds for EGFR",
+            agent_type="chembl",
         ):
             print("✅ Agent execution started")
 

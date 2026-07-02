@@ -49,6 +49,62 @@ def _feature_columns_from_csv(path: str, target_columns: List[str]) -> List[str]
     return [column for column in columns if column not in excluded]
 
 
+def _has_smiles_signal(train_csv: str, smiles_column: str, sample_size: int = 64) -> bool:
+    """Return True when ``smiles_column`` holds parseable SMILES (a molecule signal).
+
+    Precomputed-feature training on protein/structure tables keys rows on a
+    non-SMILES id (e.g. ``structure_id``). Detecting the absence of any parseable
+    SMILES lets ``train_qsar_model`` disable molecule-only machinery (scaffold
+    split, activity cliffs) that would otherwise silently degenerate on such keys.
+    On any read ambiguity we assume a molecule signal to preserve legacy behavior.
+    """
+    if not smiles_column:
+        return False
+    try:
+        with S3.open(train_csv, "r") as fh:
+            frame = pd.read_csv(fh, nrows=sample_size)
+    except Exception:
+        return True
+    if smiles_column not in frame.columns:
+        return False
+    values = [str(value) for value in frame[smiles_column].dropna().tolist() if str(value).strip()]
+    if not values:
+        return False
+    from rdkit import Chem, RDLogger
+
+    RDLogger.DisableLog("rdApp.*")
+    return any(Chem.MolFromSmiles(value) is not None for value in values)
+
+
+def _force_random_split_strategy(strategy: Any) -> tuple[Dict[str, Any], bool]:
+    """Coerce a validation strategy to the random split family.
+
+    Molecule-only scaffold splits degenerate on a non-SMILES id key, so structure
+    QSAR runs must use a random (or feature-based) split. Returns the coerced
+    strategy dict plus a flag indicating whether a non-random split was replaced.
+    A ``None``/empty strategy is replaced with an explicit random holdout so the
+    default protocol's scaffold companion split is dropped too.
+    """
+    if strategy is None or (isinstance(strategy, str) and not strategy.strip()):
+        return {"type": "holdout", "split_family": "random"}, True
+    coerced: Any = strategy
+    if isinstance(strategy, str):
+        try:
+            coerced = json.loads(strategy)
+        except Exception:
+            return {"type": "holdout", "split_family": "random"}, True
+    if not isinstance(coerced, dict):
+        return {"type": "holdout", "split_family": "random"}, True
+    coerced = dict(coerced)
+    family = (
+        str(coerced.get("split_family") or coerced.get("split_type") or "random").strip().lower()
+    )
+    changed = family not in {"", "random"}
+    coerced["split_family"] = "random"
+    coerced.pop("split_type", None)
+    return coerced, changed
+
+
 def _hash_file(path: str) -> str:
     digest = hashlib.sha256()
     with S3.open(path, "rb") as fh:
@@ -378,7 +434,7 @@ def _rank_training_campaign_results(results: List[Dict[str, Any]]) -> List[Dict[
         random_family = aggregated.get("random") or {}
         hardest_r2 = (hardest_family or {}).get("r2_mean", (hardest_family or {}).get("r2"))
         random_r2 = random_family.get("r2_mean", random_family.get("r2"))
-        duration = ((item.get("training_durations") or {}).get("total_duration_seconds"))
+        duration = (item.get("training_durations") or {}).get("total_duration_seconds")
         return (
             float(hardest_r2) if hardest_r2 is not None else float("-inf"),
             float(random_r2) if random_r2 is not None else float("-inf"),
@@ -445,17 +501,22 @@ class QSARTrainingToolkit(Toolkit):
         with S3.open(input_csv, "r") as fh:
             df = pd.read_csv(fh)
 
-        normalized_target_columns = normalize_json_list_argument(
-            target_columns,
-            argument_name="target_columns",
-        ) or []
+        normalized_target_columns = (
+            normalize_json_list_argument(
+                target_columns,
+                argument_name="target_columns",
+            )
+            or []
+        )
 
         resolved_smiles_column = resolve_smiles_column_name(df, smiles_column)
         df = standardize_smiles_column(df, resolved_smiles_column)
         if resolved_smiles_column != "smiles":
             df["smiles"] = df[resolved_smiles_column]
             df = df.drop(columns=[resolved_smiles_column])
-        missing_targets = [column for column in normalized_target_columns if column not in df.columns]
+        missing_targets = [
+            column for column in normalized_target_columns if column not in df.columns
+        ]
         if missing_targets:
             raise ValueError(f"Missing target columns: {missing_targets}")
 
@@ -491,7 +552,11 @@ class QSARTrainingToolkit(Toolkit):
         output_path = Path(output_dir).expanduser().resolve()
         features_dir = output_path / "features"
         features_dir.mkdir(parents=True, exist_ok=True)
-        cache_root = Path(feature_cache_dir).expanduser().resolve() if feature_cache_dir else features_dir / "cache"
+        cache_root = (
+            Path(feature_cache_dir).expanduser().resolve()
+            if feature_cache_dir
+            else features_dir / "cache"
+        )
         cache_root.mkdir(parents=True, exist_ok=True)
 
         step_started_at = time.monotonic()
@@ -586,7 +651,11 @@ class QSARTrainingToolkit(Toolkit):
                     radius=2,
                     n_bits=2048,
                     include_input_columns=True,
-                    input_columns_to_keep=[QSAR_ROW_ID_COLUMN, feature_smiles_column, *target_columns],
+                    input_columns_to_keep=[
+                        QSAR_ROW_ID_COLUMN,
+                        feature_smiles_column,
+                        *target_columns,
+                    ],
                     feature_prefix="fp_",
                     fingerprint_kind="binary",
                     n_jobs=resolved_feature_n_jobs,
@@ -630,7 +699,11 @@ class QSARTrainingToolkit(Toolkit):
                     radius=2,
                     n_bits=2048,
                     include_input_columns=True,
-                    input_columns_to_keep=[QSAR_ROW_ID_COLUMN, feature_smiles_column, *target_columns],
+                    input_columns_to_keep=[
+                        QSAR_ROW_ID_COLUMN,
+                        feature_smiles_column,
+                        *target_columns,
+                    ],
                     feature_prefix="cfp_",
                     fingerprint_kind="count",
                     n_jobs=resolved_feature_n_jobs,
@@ -675,7 +748,11 @@ class QSARTrainingToolkit(Toolkit):
                     output_csv=component["output_csv"],
                     descriptor_set=descriptor_set,
                     include_input_columns=True,
-                    input_columns_to_keep=[QSAR_ROW_ID_COLUMN, feature_smiles_column, *target_columns],
+                    input_columns_to_keep=[
+                        QSAR_ROW_ID_COLUMN,
+                        feature_smiles_column,
+                        *target_columns,
+                    ],
                     n_jobs=resolved_feature_n_jobs,
                 )
                 persist_component_cache(component, result)
@@ -712,10 +789,16 @@ class QSARTrainingToolkit(Toolkit):
         }
         tabular_cache_key = _cache_key(tabular_key_payload)
         tabular_output_csv = cache_root / f"tabular_{representation_name}_{tabular_cache_key}.csv"
-        tabular_metadata_path = cache_root / f"tabular_{representation_name}_{tabular_cache_key}.json"
+        tabular_metadata_path = (
+            cache_root / f"tabular_{representation_name}_{tabular_cache_key}.json"
+        )
         cached_tabular = _read_json_if_exists(tabular_metadata_path)
         tabular_cache_status = "generated"
-        if cached_tabular and cached_tabular.get("cache_key") == tabular_cache_key and _storage_path_exists(tabular_output_csv):
+        if (
+            cached_tabular
+            and cached_tabular.get("cache_key") == tabular_cache_key
+            and _storage_path_exists(tabular_output_csv)
+        ):
             tabular_cache_status = "reused_from_cache"
             tabular = cached_tabular.get("result") or {"output_csv": str(tabular_output_csv)}
             tabular["output_csv"] = str(tabular_output_csv)
@@ -858,7 +941,11 @@ class QSARTrainingToolkit(Toolkit):
             model_path = split_result.get("best_model_path") or split_result.get("model_path")
             if not model_path:
                 continue
-            label = split_result.get("strategy_label") or split_result.get("strategy") or f"split_{index}"
+            label = (
+                split_result.get("strategy_label")
+                or split_result.get("strategy")
+                or f"split_{index}"
+            )
             split_context = {
                 **result,
                 **split_result,
@@ -931,11 +1018,15 @@ class QSARTrainingToolkit(Toolkit):
             "candidate_train_csv": result.get("candidate_train_csv"),
             "summary_path": result.get("summary_path") or result.get("canonical_summary_path"),
             "random_r2": (random_family or {}).get("r2_mean", (random_family or {}).get("r2")),
-            "scaffold_r2": (scaffold_family or {}).get("r2_mean", (scaffold_family or {}).get("r2")),
+            "scaffold_r2": (scaffold_family or {}).get(
+                "r2_mean", (scaffold_family or {}).get("r2")
+            ),
             "hardest_split": hardest,
-            "hardest_split_r2": (hardest_family or {}).get("r2_mean", (hardest_family or {}).get("r2"))
-            if hardest_family
-            else None,
+            "hardest_split_r2": (
+                (hardest_family or {}).get("r2_mean", (hardest_family or {}).get("r2"))
+                if hardest_family
+                else None
+            ),
             **_feature_columns_summary_from_result(result),
             "feature_cache_key": feature_prep.get("feature_cache_key"),
             "feature_cache_status": feature_prep.get("feature_cache_status"),
@@ -973,7 +1064,9 @@ class QSARTrainingToolkit(Toolkit):
         campaign_started_at = time.monotonic()
         campaign_root = Path(output_dir).expanduser().resolve()
         campaign_root.mkdir(parents=True, exist_ok=True)
-        feature_cache_dir = str(Path(extra_args.get("feature_cache_dir") or campaign_root / "feature_cache"))
+        feature_cache_dir = str(
+            Path(extra_args.get("feature_cache_dir") or campaign_root / "feature_cache")
+        )
         candidate_results: List[Dict[str, Any]] = []
 
         for representation_name in AUTOMATIC_TABULAR_REPRESENTATION_NAMES:
@@ -1114,10 +1207,13 @@ class QSARTrainingToolkit(Toolkit):
     ) -> Dict[str, Any]:
         """Train a QSAR model with the requested backend."""
         normalized_backend = backend_name.strip().lower()
-        normalized_target_columns = normalize_json_list_argument(
-            target_columns,
-            argument_name="target_columns",
-        ) or []
+        normalized_target_columns = (
+            normalize_json_list_argument(
+                target_columns,
+                argument_name="target_columns",
+            )
+            or []
+        )
         normalized_feature_columns = normalize_json_list_argument(
             feature_columns,
             argument_name="feature_columns",
@@ -1128,7 +1224,9 @@ class QSARTrainingToolkit(Toolkit):
         )
         requested_extra_args = dict(extra_args or {})
         requested_validation_strategy = (
-            validation_strategy if validation_strategy is not None else requested_extra_args.pop("validation_strategy", None)
+            validation_strategy
+            if validation_strategy is not None
+            else requested_extra_args.pop("validation_strategy", None)
         )
         explicit_representation = bool(
             explicit_representation or requested_extra_args.pop("explicit_representation", False)
@@ -1158,6 +1256,30 @@ class QSARTrainingToolkit(Toolkit):
             result.setdefault("representation_name", "molecular_graph")
             result["candidate_train_csv"] = train_csv
         elif normalized_backend in {"lightgbm", "tabicl"}:
+            structure_guardrails: Optional[Dict[str, Any]] = None
+            if normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
+                # Precomputed features keyed on a non-SMILES id (e.g. structure_id):
+                # scaffold splits degenerate and activity cliffs need SMILES
+                # fingerprints, so force a random split and disable cliff feedback.
+                coerced_strategy, split_changed = _force_random_split_strategy(
+                    requested_validation_strategy
+                )
+                requested_validation_strategy = coerced_strategy
+                structure_guardrails = {
+                    "no_smiles_signal": True,
+                    "id_column": smiles_column,
+                    "forced_random_split": bool(split_changed),
+                    "disabled_activity_cliffs": bool(activity_cliff_feedback),
+                    "note": (
+                        "Detected precomputed features with a non-SMILES id key "
+                        f"('{smiles_column}'). Forced a random split and disabled "
+                        "activity-cliff feedback: scaffold/cluster splits, activity "
+                        "cliffs, consensus ensembles and fingerprint applicability "
+                        "domain are molecule-only and do not apply to this dataset."
+                    ),
+                }
+                activity_cliff_feedback = False
+                activity_cliff_feedback_loops = 0
             inferred_single_standard_representation = (
                 representation_name in AUTOMATIC_TABULAR_REPRESENTATION_NAMES
                 and not explicit_representation
@@ -1196,9 +1318,12 @@ class QSARTrainingToolkit(Toolkit):
             working_train_csv = train_csv
             resolved_representation = representation_name
             if not normalized_feature_columns:
-                resolved_representation = resolved_representation or default_tabular_representation_for_protocol(
-                    validation_protocol,
-                    training_profile=requested_extra_args.get("training_profile"),
+                resolved_representation = (
+                    resolved_representation
+                    or default_tabular_representation_for_protocol(
+                        validation_protocol,
+                        training_profile=requested_extra_args.get("training_profile"),
+                    )
                 )
                 prepared = self._prepare_tabular_training_dataset(
                     train_csv=train_csv,
@@ -1207,7 +1332,8 @@ class QSARTrainingToolkit(Toolkit):
                     target_columns=list(normalized_target_columns),
                     representation_name=resolved_representation,
                     feature_cache_dir=requested_extra_args.get("feature_cache_dir"),
-                    feature_n_jobs=requested_extra_args.get("feature_n_jobs") or requested_extra_args.get("n_jobs"),
+                    feature_n_jobs=requested_extra_args.get("feature_n_jobs")
+                    or requested_extra_args.get("n_jobs"),
                 )
                 working_train_csv = prepared["train_csv"]
                 normalized_feature_columns = prepared["feature_columns"]
@@ -1266,6 +1392,8 @@ class QSARTrainingToolkit(Toolkit):
             result["feature_columns"] = list(normalized_feature_columns or [])
             result["feature_preparation"] = feature_preparation
             result["feature_preparation_durations"] = feature_preparation["durations"]
+            if structure_guardrails is not None:
+                result["structure_guardrails"] = structure_guardrails
         else:
             raise ValueError(
                 "Unsupported backend_name. Expected one of ['chemprop', 'lightgbm', 'tabicl']."
@@ -1311,7 +1439,9 @@ class QSARTrainingToolkit(Toolkit):
             result=result,
             output_dir=output_dir,
         )
-        if normalized_backend in {"lightgbm", "tabicl"} and isinstance(result.get("feature_columns"), list):
+        if normalized_backend in {"lightgbm", "tabicl"} and isinstance(
+            result.get("feature_columns"), list
+        ):
             full_feature_columns = list(result.pop("feature_columns") or [])
             result.update(
                 _feature_columns_summary(

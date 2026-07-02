@@ -44,7 +44,9 @@ def _coerce_split_sizes(split_sizes: Optional[List[float]]) -> List[float]:
     if not split_sizes:
         return [0.8, 0.1, 0.1]
     if len(split_sizes) != 3:
-        raise InvalidPredictionInputError("split_sizes must contain exactly 3 values: train, val, test.")
+        raise InvalidPredictionInputError(
+            "split_sizes must contain exactly 3 values: train, val, test."
+        )
     total = float(sum(split_sizes))
     if total <= 0:
         raise InvalidPredictionInputError("split_sizes must sum to a positive value.")
@@ -221,7 +223,9 @@ class LightGBMBackend(PredictionBackend):
             )
             missing = [column for column in feature_columns if column not in df.columns]
             if missing:
-                raise InvalidPredictionInputError(f"Requested feature columns are missing: {missing}")
+                raise InvalidPredictionInputError(
+                    f"Requested feature columns are missing: {missing}"
+                )
             invalid = []
             for column in feature_columns:
                 if column in categorical_feature_columns:
@@ -244,7 +248,8 @@ class LightGBMBackend(PredictionBackend):
         ]
         categorical_feature_columns = self._resolve_categorical_feature_columns(
             df,
-            feature_columns=numeric_columns + list(extra_args.get("categorical_feature_columns") or []),
+            feature_columns=numeric_columns
+            + list(extra_args.get("categorical_feature_columns") or []),
             extra_args=extra_args,
         )
         feature_columns = list(numeric_columns)
@@ -286,7 +291,11 @@ class LightGBMBackend(PredictionBackend):
                     mapping[normalized] = len(mapping)
             encoded[column] = (
                 encoded[column]
-                .map(lambda raw: mapping.get(_normalize_category_value(raw), -1))
+                .map(
+                    lambda raw, category_mapping=mapping: category_mapping.get(
+                        _normalize_category_value(raw), -1
+                    )
+                )
                 .astype("int32")
             )
             resolved_mappings[column] = mapping
@@ -396,7 +405,9 @@ class LightGBMBackend(PredictionBackend):
         extra_args: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if return_uncertainty:
-            raise InvalidPredictionInputError("LightGBM V1 does not support predictive uncertainty export.")
+            raise InvalidPredictionInputError(
+                "LightGBM V1 does not support predictive uncertainty export."
+            )
 
         model_path = self.validate_model_path(model_record.model_path)
         try:
@@ -411,9 +422,7 @@ class LightGBMBackend(PredictionBackend):
             df = _strip_unnamed_columns(pd.read_csv(fh))
 
         feature_columns = list((payload or {}).get("feature_columns") or [])
-        categorical_feature_columns = list(
-            (payload or {}).get("categorical_feature_columns") or []
-        )
+        categorical_feature_columns = list((payload or {}).get("categorical_feature_columns") or [])
         category_mappings = dict((payload or {}).get("categorical_mappings") or {})
         target_columns = list(model_record.task.target_columns)
 
@@ -490,7 +499,9 @@ class LightGBMBackend(PredictionBackend):
             sanitized_args,
         )
         working = dataset[
-            feature_columns + [target_column] + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
+            feature_columns
+            + [target_column]
+            + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
         ].copy()
         if len(working) < 10:
             raise InvalidPredictionInputError(
@@ -538,11 +549,17 @@ class LightGBMBackend(PredictionBackend):
         ]
 
         X_train = encoded_working.iloc[train_idx][feature_columns].copy()
-        y_train = pd.to_numeric(encoded_working.iloc[train_idx][target_column], errors="coerce").astype(float)
+        y_train = pd.to_numeric(
+            encoded_working.iloc[train_idx][target_column], errors="coerce"
+        ).astype(float)
         X_val = encoded_working.iloc[val_idx][feature_columns].copy()
-        y_val = pd.to_numeric(encoded_working.iloc[val_idx][target_column], errors="coerce").astype(float)
+        y_val = pd.to_numeric(encoded_working.iloc[val_idx][target_column], errors="coerce").astype(
+            float
+        )
         X_test = encoded_working.iloc[test_idx][feature_columns].copy()
-        y_test = pd.to_numeric(encoded_working.iloc[test_idx][target_column], errors="coerce").astype(float)
+        y_test = pd.to_numeric(
+            encoded_working.iloc[test_idx][target_column], errors="coerce"
+        ).astype(float)
 
         requested_device_type, auto_device, compute_env = self._resolve_device_type(sanitized_args)
         gpu_fallback_to_cpu = bool(sanitized_args.get("gpu_fallback_to_cpu", True))

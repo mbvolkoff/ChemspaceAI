@@ -141,7 +141,9 @@ def test_every_spec_has_discoverability_group():
         "molecular_design",
         "peptide_design",
         "synplanner",
+        "structure",
         "workflow",
+        "desc1d",
     }
 
     groups = {spec.group for spec in all_specs()}

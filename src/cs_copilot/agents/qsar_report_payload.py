@@ -54,4 +54,3 @@ def add_kv_block(section: Dict[str, Any], *, title: str, items: List[List[str]])
 
 def add_files_block(section: Dict[str, Any], *, title: str, items: List[Dict[str, str]]) -> None:
     section.setdefault("blocks", []).append({"type": "files", "title": title, "items": items})
-

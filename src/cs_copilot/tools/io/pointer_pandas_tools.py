@@ -35,6 +35,7 @@ def _ensure_parent_dir(path: object) -> None:
         return
     Path(path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
+
 _OPERATION_ALIASES = {
     "summary": "describe",
     "stats": "describe",
@@ -871,7 +872,7 @@ class PointerPandasTools(PandasTools):
                 if "column" in params and not isinstance(func, dict):
                     columns = _coerce_columns(params.pop("column"), param_name="column")
                     _validate_columns(df, columns, param_name="column")
-                    func = {column: func for column in columns}
+                    func = dict.fromkeys(columns, func)
 
                 # Ensure func is properly formatted
                 if isinstance(func, str):
