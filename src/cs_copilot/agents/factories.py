@@ -991,9 +991,17 @@ class QSARReportFactory(BaseAgentFactory):
             description="""
             You are the dedicated reporting agent for the isolated QSAR sub-system.
             Your role is to turn structured outputs from dataset curation, training,
-            registry, and inference into the final user-facing response.
+            registry, and inference into the final user-facing response. You can
+            also ground the report's introduction and citations in a corpus of
+            papers the user uploaded this chat, via retrieval (search_corpus).
             """,
-            tools=[PointerPandasTools(), QSARReportingToolkit()],
+            tools=[
+                PointerPandasTools(),
+                QSARReportingToolkit(),
+                # Session-aware RAG retrieval: grounds publication introductions /
+                # References in the user's uploaded corpus (or the mined corpus).
+                KnowledgeRetrievalToolkit(),
+            ],
             instructions=QSAR_REPORT_INSTRUCTIONS,
             session_state={
                 "qsar_report": {

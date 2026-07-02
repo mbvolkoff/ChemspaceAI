@@ -116,5 +116,21 @@ class TestRetrievalToolkitDegradesGracefully:
         assert result["namespace"] == "hic"
 
 
+class TestQsariaReportRagWiring:
+    def test_qsar_report_agent_has_retrieval_tool(self):
+        # QSARIA's report agent gains search_corpus so it can ground publication
+        # introductions/citations in the user's uploaded corpus.
+        from cs_copilot.agents.factories import QSARReportFactory
+
+        config = QSARReportFactory().get_agent_config()
+        assert config.name == "qsar_report_agent"
+        assert any(isinstance(t, KnowledgeRetrievalToolkit) for t in config.tools)
+
+    def test_qsar_report_still_registered(self):
+        from cs_copilot.agents.registry import list_available_agent_types
+
+        assert "qsar_report" in list_available_agent_types()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
