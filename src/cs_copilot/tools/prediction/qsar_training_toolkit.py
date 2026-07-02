@@ -36,44 +36,32 @@ from .tabular_representations import (
     describe_tabular_representations,
     get_tabular_representation,
 )
-from .training_orchestration import normalize_json_list_argument, write_training_summary
+from .training_orchestration import (
+    has_smiles_signal,
+    infer_precomputed_feature_columns,
+    normalize_json_list_argument,
+    resolve_dataset_id_column,
+    write_training_summary,
+)
 
 FEATURE_COLUMN_RESPONSE_SAMPLE_LIMIT = 20
 QSAR_ROW_ID_COLUMN = "__qsar_row_id"
 
 
-def _feature_columns_from_csv(path: str, target_columns: List[str]) -> List[str]:
+def _feature_columns_from_csv(
+    path: str, target_columns: List[str], *, id_column: Optional[str] = None
+) -> List[str]:
     with S3.open(path, "r") as fh:
         columns = list(pd.read_csv(fh, nrows=0).columns)
     excluded = {"smiles", QSAR_ROW_ID_COLUMN, *target_columns}
+    if id_column:
+        excluded.add(id_column)
     return [column for column in columns if column not in excluded]
 
 
 def _has_smiles_signal(train_csv: str, smiles_column: str, sample_size: int = 64) -> bool:
-    """Return True when ``smiles_column`` holds parseable SMILES (a molecule signal).
-
-    Precomputed-feature training on protein/structure tables keys rows on a
-    non-SMILES id (e.g. ``structure_id``). Detecting the absence of any parseable
-    SMILES lets ``train_qsar_model`` disable molecule-only machinery (scaffold
-    split, activity cliffs) that would otherwise silently degenerate on such keys.
-    On any read ambiguity we assume a molecule signal to preserve legacy behavior.
-    """
-    if not smiles_column:
-        return False
-    try:
-        with S3.open(train_csv, "r") as fh:
-            frame = pd.read_csv(fh, nrows=sample_size)
-    except Exception:
-        return True
-    if smiles_column not in frame.columns:
-        return False
-    values = [str(value) for value in frame[smiles_column].dropna().tolist() if str(value).strip()]
-    if not values:
-        return False
-    from rdkit import Chem, RDLogger
-
-    RDLogger.DisableLog("rdApp.*")
-    return any(Chem.MolFromSmiles(value) is not None for value in values)
+    """Backward-compatible alias for :func:`has_smiles_signal`."""
+    return has_smiles_signal(train_csv, smiles_column, sample_size=sample_size)
 
 
 def _force_random_split_strategy(strategy: Any) -> tuple[Dict[str, Any], bool]:
@@ -497,7 +485,7 @@ class QSARTrainingToolkit(Toolkit):
         target_columns: List[str] | str,
         output_csv: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Normalize a QSAR training CSV into canonical `smiles` + target columns."""
+        """Normalize a QSAR training CSV into canonical columns for training."""
         with S3.open(input_csv, "r") as fh:
             df = pd.read_csv(fh)
 
@@ -509,28 +497,43 @@ class QSARTrainingToolkit(Toolkit):
             or []
         )
 
-        resolved_smiles_column = resolve_smiles_column_name(df, smiles_column)
-        df = standardize_smiles_column(df, resolved_smiles_column)
-        if resolved_smiles_column != "smiles":
-            df["smiles"] = df[resolved_smiles_column]
-            df = df.drop(columns=[resolved_smiles_column])
+        resolved_id_column = resolve_dataset_id_column(df, smiles_column)
         missing_targets = [
             column for column in normalized_target_columns if column not in df.columns
         ]
         if missing_targets:
             raise ValueError(f"Missing target columns: {missing_targets}")
 
-        standardized = df[["smiles", *normalized_target_columns]].copy()
+        if _has_smiles_signal(input_csv, resolved_id_column):
+            df = standardize_smiles_column(df, resolved_id_column)
+            if resolved_id_column != "smiles":
+                df["smiles"] = df[resolved_id_column]
+                df = df.drop(columns=[resolved_id_column])
+            standardized = df[["smiles", *normalized_target_columns]].copy()
+            destination = output_csv or "training/qsar_training_dataset.csv"
+            with S3.open(destination, "w") as fh:
+                standardized.to_csv(fh, index=False)
+            return {
+                "output_csv": destination,
+                "rows": int(len(standardized)),
+                "columns": list(standardized.columns),
+                "smiles_column": "smiles",
+                "source_smiles_column": resolved_id_column,
+                "molecule_dataset": True,
+            }
+
+        standardized = df[[resolved_id_column, *normalized_target_columns]].copy()
         destination = output_csv or "training/qsar_training_dataset.csv"
         with S3.open(destination, "w") as fh:
             standardized.to_csv(fh, index=False)
-
         return {
             "output_csv": destination,
             "rows": int(len(standardized)),
             "columns": list(standardized.columns),
-            "smiles_column": "smiles",
-            "source_smiles_column": resolved_smiles_column,
+            "smiles_column": resolved_id_column,
+            "id_column": resolved_id_column,
+            "source_smiles_column": resolved_id_column,
+            "molecule_dataset": False,
         }
 
     def _prepare_tabular_training_dataset(
@@ -1257,6 +1260,22 @@ class QSARTrainingToolkit(Toolkit):
             result["candidate_train_csv"] = train_csv
         elif normalized_backend in {"lightgbm", "tabicl"}:
             structure_guardrails: Optional[Dict[str, Any]] = None
+            if not normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
+                normalized_feature_columns = infer_precomputed_feature_columns(
+                    train_csv,
+                    id_column=smiles_column,
+                    target_columns=list(normalized_target_columns),
+                    row_id_column=QSAR_ROW_ID_COLUMN,
+                )
+            if not normalized_feature_columns and not _has_smiles_signal(
+                train_csv, smiles_column
+            ):
+                raise ValueError(
+                    "No parseable SMILES were found and no precomputed feature_columns "
+                    "could be inferred. For sequence/protein feature tables, pass explicit "
+                    f"feature_columns and set smiles_column to the row id column "
+                    f"(for example structure_id or SeqID)."
+                )
             if normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
                 # Precomputed features keyed on a non-SMILES id (e.g. structure_id):
                 # scaffold splits degenerate and activity cliffs need SMILES
@@ -1280,10 +1299,13 @@ class QSARTrainingToolkit(Toolkit):
                 }
                 activity_cliff_feedback = False
                 activity_cliff_feedback_loops = 0
+                requested_extra_args["skip_molecule_applicability_domain"] = True
+                requested_extra_args["id_column"] = smiles_column
             inferred_single_standard_representation = (
                 representation_name in AUTOMATIC_TABULAR_REPRESENTATION_NAMES
                 and not explicit_representation
                 and not normalized_feature_columns
+                and _has_smiles_signal(train_csv, smiles_column)
                 and requested_validation_strategy is None
                 and validation_protocol in {"standard_qsar", "robust_qsar"}
             )
@@ -1292,6 +1314,7 @@ class QSARTrainingToolkit(Toolkit):
             if (
                 not representation_name
                 and not normalized_feature_columns
+                and _has_smiles_signal(train_csv, smiles_column)
                 and (
                     requested_validation_strategy is not None
                     or validation_protocol in {"standard_qsar", "robust_qsar"}
@@ -1355,6 +1378,7 @@ class QSARTrainingToolkit(Toolkit):
                     task_type=task_type,
                     output_dir=output_dir,
                     target_columns=list(normalized_target_columns),
+                    smiles_column=smiles_column,
                     feature_columns=normalized_feature_columns,
                     categorical_feature_columns=normalized_categorical_feature_columns,
                     validation_protocol=validation_protocol,
@@ -1374,6 +1398,7 @@ class QSARTrainingToolkit(Toolkit):
                     task_type=task_type,
                     output_dir=output_dir,
                     target_columns=list(normalized_target_columns),
+                    smiles_column=smiles_column,
                     feature_columns=normalized_feature_columns,
                     validation_protocol=validation_protocol,
                     validation_strategy=requested_validation_strategy,

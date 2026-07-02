@@ -54,6 +54,7 @@ from .training_orchestration import (
     build_training_plots_if_possible,
     materialize_primary_protocol_artifacts,
     normalize_json_list_argument,
+    resolve_tabular_dataset_context,
     write_training_summary,
 )
 
@@ -206,12 +207,14 @@ class TabICLToolkit(Toolkit):
         primary_run: Dict[str, Any],
         primary_output_dir: Path,
         task: PredictionTaskSpec,
+        skip_molecule_applicability_domain: bool = False,
     ) -> Dict[str, Any]:
         return build_applicability_domain_for_training(
             train_csv=train_csv,
             primary_run=primary_run,
             primary_output_dir=primary_output_dir,
             task=task,
+            skip_molecule_applicability_domain=skip_molecule_applicability_domain,
         )
 
     def _summarize_training_resources(
@@ -399,6 +402,21 @@ class TabICLToolkit(Toolkit):
 
         requested_extra_args = dict(extra_args or {})
         requested_validation_strategy = requested_extra_args.pop("validation_strategy", None)
+        dataset_context = resolve_tabular_dataset_context(
+            train_csv,
+            id_column=str(requested_extra_args.get("id_column") or "smiles"),
+            skip_molecule_applicability_domain=requested_extra_args.get(
+                "skip_molecule_applicability_domain"
+            ),
+        )
+        resolved_id_column = str(dataset_context["resolved_id_column"])
+        skip_molecule_applicability_domain = bool(
+            dataset_context["skip_molecule_applicability_domain"]
+        )
+        requested_extra_args["id_column"] = resolved_id_column
+        requested_extra_args["skip_molecule_applicability_domain"] = (
+            skip_molecule_applicability_domain
+        )
         requested_extra_args.setdefault("feature_columns", feature_columns)
         requested_extra_args.setdefault("split_sizes", split_sizes)
         requested_extra_args.setdefault("random_state", random_state)
@@ -418,7 +436,7 @@ class TabICLToolkit(Toolkit):
         training_policy["extra_args"]["random_state"] = protocol_policy["seed_policy"]["model_seed"]
         task = PredictionTaskSpec(
             task_type=task_type,
-            smiles_columns=["smiles"],
+            smiles_columns=[resolved_id_column],
             target_columns=list(target_columns),
         )
 
@@ -550,6 +568,7 @@ class TabICLToolkit(Toolkit):
             primary_run=primary_run,
             primary_output_dir=root_output_path,
             task=task,
+            skip_molecule_applicability_domain=skip_molecule_applicability_domain,
         )
         plot_artifacts: Dict[str, str] = {}
         target_column = task.target_columns[0] if task.target_columns else None
@@ -736,6 +755,7 @@ class TabICLToolkit(Toolkit):
         task_type: str,
         output_dir: str,
         target_columns: List[str] | str,
+        smiles_column: str = "smiles",
         feature_columns: Optional[List[str] | str] = None,
         validation_protocol: Optional[str] = None,
         validation_strategy: Optional[Dict[str, Any]] = None,
@@ -773,6 +793,21 @@ class TabICLToolkit(Toolkit):
         root_output_path.mkdir(parents=True, exist_ok=True)
 
         requested_extra_args, extra_activity_args = split_activity_cliff_args(extra_args)
+        dataset_context = resolve_tabular_dataset_context(
+            train_csv,
+            id_column=str(requested_extra_args.get("id_column") or smiles_column),
+            skip_molecule_applicability_domain=requested_extra_args.get(
+                "skip_molecule_applicability_domain"
+            ),
+        )
+        resolved_id_column = str(dataset_context["resolved_id_column"])
+        skip_molecule_applicability_domain = bool(
+            dataset_context["skip_molecule_applicability_domain"]
+        )
+        requested_extra_args["id_column"] = resolved_id_column
+        requested_extra_args["skip_molecule_applicability_domain"] = (
+            skip_molecule_applicability_domain
+        )
         requested_validation_strategy = (
             validation_strategy
             if validation_strategy is not None
@@ -796,12 +831,17 @@ class TabICLToolkit(Toolkit):
 
         target_column = normalized_target_columns[0] if normalized_target_columns else None
         activity_cliffs: Dict[str, Any] = {}
-        if task_type == "regression" and len(normalized_target_columns) == 1 and target_column:
+        if (
+            not skip_molecule_applicability_domain
+            and task_type == "regression"
+            and len(normalized_target_columns) == 1
+            and target_column
+        ):
             try:
                 activity_cliffs = prepare_activity_cliff_context(
                     train_csv=train_csv,
                     output_dir=resolved_output_dir,
-                    smiles_column="smiles",
+                    smiles_column=resolved_id_column,
                     target_column=target_column,
                     **activity_args,
                 )
@@ -814,6 +854,16 @@ class TabICLToolkit(Toolkit):
                     "index_name": activity_args.get("activity_cliff_index", "sali"),
                     "warnings": [f"Activity-cliff annotation skipped: {exc}"],
                 }
+        elif skip_molecule_applicability_domain:
+            activity_cliffs = {
+                "enabled": False,
+                "mode": "skipped",
+                "index_name": activity_args.get("activity_cliff_index", "sali"),
+                "warnings": [
+                    "Activity-cliff annotation skipped: molecule-only machinery does not "
+                    "apply to non-SMILES precomputed-feature datasets."
+                ],
+            }
 
         training_policy = self._apply_training_profile(requested_extra_args)
         protocol_policy = self._resolve_validation_protocol(
@@ -882,7 +932,7 @@ class TabICLToolkit(Toolkit):
 
         task = PredictionTaskSpec(
             task_type=task_type,
-            smiles_columns=["smiles"],
+            smiles_columns=[resolved_id_column],
             target_columns=list(normalized_target_columns),
         )
         self._sync_training_run_state_from_result(

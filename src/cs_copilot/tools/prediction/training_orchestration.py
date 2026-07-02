@@ -25,10 +25,141 @@ from .backend import PredictionTaskSpec
 from .qsar_plots import build_qsar_training_plots
 from .qsar_training_policy import describe_compute_environment, resolve_training_profile
 
+_ID_COLUMN_CANDIDATES = (
+    "structure_id",
+    "SeqID",
+    "seq_id",
+    "sequence_id",
+    "id",
+    "ID",
+    "name",
+    "Name",
+    "smiles",
+    "SMILES",
+    "canonical_smiles",
+    "smi",
+    "structure",
+)
+_NON_FEATURE_METADATA_COLUMNS = frozenset(
+    {
+        "sequence",
+        "Sequence",
+        "seq",
+        "Seq",
+        "Drug_ID",
+        "drug_id",
+        "compound_id",
+        "Compound_ID",
+    }
+)
+
 
 def strip_unnamed_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Return a copy without CSV index columns such as ``Unnamed: 0``."""
     return df.loc[:, ~df.columns.astype(str).str.startswith("Unnamed:")].copy()
+
+
+def has_smiles_signal_in_frame(frame: pd.DataFrame, column: str) -> bool:
+    """Return True when ``column`` holds at least one parseable SMILES value."""
+    if not column or column not in frame.columns:
+        return False
+    values = [
+        str(value) for value in frame[column].dropna().tolist() if str(value).strip()
+    ]
+    if not values:
+        return False
+    from rdkit import Chem, RDLogger
+
+    RDLogger.DisableLog("rdApp.*")
+    return any(Chem.MolFromSmiles(value) is not None for value in values)
+
+
+def has_smiles_signal(train_csv: str, column: str, sample_size: int = 64) -> bool:
+    """Return True when ``column`` in ``train_csv`` holds parseable SMILES."""
+    if not column:
+        return False
+    try:
+        frame = strip_unnamed_columns(
+            pd.read_csv(Path(train_csv).expanduser(), nrows=sample_size)
+        )
+    except Exception:
+        return True
+    return has_smiles_signal_in_frame(frame, column)
+
+
+def resolve_dataset_id_column(df: pd.DataFrame, requested_column: str = "smiles") -> str:
+    """Resolve a row identifier column for tabular QSAR datasets."""
+    columns = list(df.columns)
+    if requested_column in columns:
+        return requested_column
+
+    requested_lower = str(requested_column).lower()
+    by_lower = {str(column).lower(): str(column) for column in columns}
+    if requested_lower in by_lower:
+        return by_lower[requested_lower]
+
+    for candidate in _ID_COLUMN_CANDIDATES:
+        if candidate in columns:
+            return candidate
+        candidate_lower = candidate.lower()
+        if candidate_lower in by_lower:
+            return by_lower[candidate_lower]
+
+    raise KeyError(
+        f"Row id column '{requested_column}' not found. Available columns: {columns}"
+    )
+
+
+def resolve_tabular_dataset_context(
+    train_csv: str,
+    *,
+    id_column: str = "smiles",
+    skip_molecule_applicability_domain: Optional[bool] = None,
+    sample_size: int = 64,
+) -> Dict[str, Any]:
+    """Resolve id column and whether molecule-only QSAR machinery applies."""
+    frame = strip_unnamed_columns(
+        pd.read_csv(Path(train_csv).expanduser(), nrows=sample_size)
+    )
+    resolved_id_column = resolve_dataset_id_column(frame, id_column)
+    has_signal = has_smiles_signal_in_frame(frame, resolved_id_column)
+    if skip_molecule_applicability_domain is None:
+        skip_molecule_applicability_domain = not has_signal
+    return {
+        "resolved_id_column": resolved_id_column,
+        "has_smiles_signal": has_signal,
+        "skip_molecule_applicability_domain": bool(skip_molecule_applicability_domain),
+    }
+
+
+def infer_precomputed_feature_columns(
+    train_csv: str,
+    *,
+    id_column: str,
+    target_columns: Sequence[str],
+    row_id_column: str = "__qsar_row_id",
+) -> List[str]:
+    """Infer numeric feature columns from a precomputed tabular QSAR dataset."""
+    frame = strip_unnamed_columns(pd.read_csv(Path(train_csv).expanduser()))
+    resolved_id_column = resolve_dataset_id_column(frame, id_column)
+    excluded = {resolved_id_column, row_id_column, *target_columns, *_NON_FEATURE_METADATA_COLUMNS}
+    feature_columns = [
+        str(column)
+        for column in frame.columns
+        if str(column) not in excluded
+        and not str(column).startswith("Unnamed:")
+        and pd.api.types.is_numeric_dtype(frame[column])
+    ]
+    return feature_columns
+
+
+def skipped_applicability_domain_summary(*, reason: str) -> Dict[str, Any]:
+    """Standard payload when fingerprint applicability domain is intentionally skipped."""
+    return {
+        "enabled": False,
+        "skipped": True,
+        "reason": reason,
+    }
 
 
 def normalize_json_list_argument(
@@ -221,6 +352,7 @@ def build_applicability_domain_for_training(
     primary_output_dir: Path,
     task: PredictionTaskSpec,
     model_id_hint: Optional[str] = None,
+    skip_molecule_applicability_domain: bool = False,
 ) -> Dict[str, Any]:
     """Build the standard hybrid Morgan applicability domain from the train split."""
     splits_path = Path(str(primary_run.get("splits_path") or primary_output_dir / "splits.json"))
@@ -234,14 +366,42 @@ def build_applicability_domain_for_training(
     dataset = strip_unnamed_columns(pd.read_csv(Path(train_csv).expanduser()))
     train_indices = split_payload[0].get("train") or []
     smiles_column = task.smiles_columns[0] if task.smiles_columns else "smiles"
+
+    if skip_molecule_applicability_domain:
+        return skipped_applicability_domain_summary(
+            reason=(
+                "Applicability domain is molecule-only; skipped for a non-SMILES "
+                "precomputed-feature dataset."
+            )
+        )
+    if smiles_column not in dataset.columns:
+        return skipped_applicability_domain_summary(
+            reason=(
+                f"Applicability domain skipped: row id column '{smiles_column}' "
+                "was not found in the training dataset."
+            )
+        )
+    if not has_smiles_signal_in_frame(dataset, smiles_column):
+        return skipped_applicability_domain_summary(
+            reason=(
+                f"Applicability domain skipped: column '{smiles_column}' does not "
+                "contain parseable SMILES."
+            )
+        )
+
     ad_output_dir = primary_output_dir / "applicability_domain"
-    return build_applicability_domain_from_training_data(
-        dataset=dataset,
-        train_indices=train_indices,
-        smiles_column=smiles_column,
-        output_dir=str(ad_output_dir),
-        model_id=model_id_hint or primary_output_dir.name,
-    )
+    try:
+        return build_applicability_domain_from_training_data(
+            dataset=dataset,
+            train_indices=train_indices,
+            smiles_column=smiles_column,
+            output_dir=str(ad_output_dir),
+            model_id=model_id_hint or primary_output_dir.name,
+        )
+    except ValueError as exc:
+        if "no valid training molecules" in str(exc).lower():
+            return skipped_applicability_domain_summary(reason=str(exc))
+        raise
 
 
 def build_training_plots_if_possible(
