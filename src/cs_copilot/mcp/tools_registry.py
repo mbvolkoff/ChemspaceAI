@@ -26,6 +26,7 @@ from .tool_specs import (
     skills,
     structure,
     synplanner,
+    vhh,
     workflow,
 )
 
@@ -52,6 +53,7 @@ def iter_specs() -> Iterable[ToolSpec]:
     yield from _with_group(design.PEPTIDE_SPECS, "peptide_design")
     yield from _with_group(structure.SPECS, "structure")
     yield from _with_group(synplanner.SPECS, "synplanner")
+    yield from _with_group(vhh.SPECS, "vhh")
 
 
 def all_specs() -> List[ToolSpec]:

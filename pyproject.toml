@@ -94,6 +94,12 @@ prediction = [
     "tabicl>=2.0.3",
     "admet-ai",
 ]
+vhh = [
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "biopython>=1.83",
+    "abnumber>=0.4.4",
+]
 
 [dependency-groups]
 dev = [
