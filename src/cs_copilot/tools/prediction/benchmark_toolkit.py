@@ -16,7 +16,6 @@ from agno.agent import Agent
 from agno.tools.toolkit import Toolkit
 
 from .model_registry_toolkit import ModelRegistryToolkit
-from .qsar_training_toolkit import QSARTrainingToolkit
 from .qsar_training_policy import (
     describe_compute_environment,
     resolve_training_profile,
@@ -24,13 +23,27 @@ from .qsar_training_policy import (
     seed_policy_reporting_text,
     seed_policy_reproducibility_metadata,
 )
+from .qsar_training_toolkit import QSARTrainingToolkit
 from .qsar_validation_strategy import resolve_validation_strategy
 from .tabular_representations import (
-    tabular_candidates_for_backend,
     get_tabular_representation,
+    tabular_candidates_for_backend,
 )
 
 logger = logging.getLogger(__name__)
+
+_BENCHMARK_REQUEST_TOKENS = (
+    "benchmark",
+    "bench",
+    "leaderboard",
+    "head-to-head",
+    "multi-backend",
+    "multi backend",
+    "compare",
+    "comparison",
+    "compar",
+    "classement",
+)
 
 
 def _coerce_list(value: Optional[List[str] | str]) -> Optional[List[str]]:
@@ -427,7 +440,6 @@ class BenchmarkToolkit(Toolkit):
     ) -> Dict[str, Any]:
         validation_assessment = result.get("validation_assessment") or {}
         aggregated = validation_assessment.get("aggregated_split_metrics") or {}
-        governance = validation_assessment.get("governance") or {}
         hardest_split = validation_assessment.get("hardest_split")
         hardest_family = aggregated.get(hardest_split) if hardest_split else None
         random_family = aggregated.get("random") or {}
@@ -682,24 +694,29 @@ class BenchmarkToolkit(Toolkit):
         training_profile: Optional[str] = None,
         validation_strategy: Optional[Dict[str, Any]] = None,
         benchmark_requested: bool = False,
+        benchmark_request_text: str = "",
         agent: Optional[Agent] = None,
     ) -> Dict[str, Any]:
         """Run a multi-backend benchmark campaign for a QSAR-ready dataset."""
         if agent is None:
             raise ValueError("Agent is required when running a benchmark campaign")
-        if not benchmark_requested:
+        request_text = str(benchmark_request_text or "").lower()
+        has_benchmark_text = any(token in request_text for token in _BENCHMARK_REQUEST_TOKENS)
+        if not benchmark_requested or not has_benchmark_text:
             return {
                 "benchmark_started": False,
                 "blocked": True,
                 "reason": (
-                    "`benchmark_qsar_models` requires `benchmark_requested=True`. "
+                    "`benchmark_qsar_models` requires `benchmark_requested=True` and "
+                    "`benchmark_request_text` copied from an explicit user benchmark/comparison request. "
                     "Use single-backend training tools for ordinary standard_qsar, robust_qsar, "
                     "or Activity-Cliff-enriched training workflows."
                 ),
                 "next_step": (
                     "If the user explicitly asked for a benchmark or candidate leaderboard, "
-                    "call this tool again with `benchmark_requested=True`; otherwise continue "
-                    "with model registration/persistence for the completed single training run."
+                    "call this tool again with `benchmark_requested=True` and the exact user "
+                    "request text; otherwise continue with model registration/persistence for "
+                    "the completed single training run."
                 ),
             }
         if not str(benchmark_mode or "").startswith("benchmark_"):
@@ -721,6 +738,21 @@ class BenchmarkToolkit(Toolkit):
         target_columns = _coerce_list(target_columns) or []
         requested_backends = _coerce_list(backends)
         requested_tabicl_variants = _coerce_list(tabicl_candidate_variants)
+        if requested_backends and len({backend.lower() for backend in requested_backends}) == 1:
+            return {
+                "benchmark_started": False,
+                "blocked": True,
+                "reason": (
+                    "`benchmark_qsar_models` is reserved for multi-backend benchmark campaigns. "
+                    f"A single backend request ({requested_backends[0]}) must use the normal QSAR "
+                    "training facade so standard_qsar can run its representation pack without "
+                    "starting a benchmark."
+                ),
+                "next_step": (
+                    "Continue with the completed single-backend training workflow, then register "
+                    "and persist the model candidates returned by the training result."
+                ),
+            }
 
         benchmark_protocol = self._resolve_benchmark_protocol(benchmark_mode)
         compute_payload = self._resolve_compute_profile()

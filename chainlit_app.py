@@ -497,7 +497,7 @@ def _extract_qsar_final_report(full_content: str) -> str:
     return full_content.strip()
 
 
-def _store_latest_qsar_report(full_content: str) -> str:
+def _store_latest_qsar_report(full_content: str, session_agent=None) -> str:
     """Persist the latest QSAR report text for later export, with safe fallbacks."""
     final_report = _extract_qsar_final_report(full_content)
     cleaned = final_report.strip() if final_report else ""
@@ -505,6 +505,26 @@ def _store_latest_qsar_report(full_content: str) -> str:
         cleaned = (full_content or "").strip()
     if cleaned:
         cl.user_session.set("last_qsar_report_markdown", cleaned)
+        try:
+            state = getattr(session_agent, "session_state", {}) if session_agent is not None else {}
+            bundle = (
+                (state.get("qsar_report", {}) or {})
+                .get("last_result", {})
+                .get("publication_bundle")
+                if isinstance(state, dict)
+                else None
+            )
+            if bundle is None:
+                from cs_copilot.tools.reporting.qsar_reporting_toolkit import QSARReportingToolkit
+
+                bundle = QSARReportingToolkit().export_publication_report_bundle(
+                    report_markdown=cleaned,
+                    basename="latest_qsar_report",
+                    agent=session_agent,
+                )
+            cl.user_session.set("last_qsar_publication_bundle", bundle)
+        except Exception as exc:
+            logger.warning("QSAR publication report auto-export failed: %s", exc, exc_info=True)
     return cleaned
 
 
@@ -1104,21 +1124,26 @@ async def _handle_latex_shortcut(session_agent) -> bool:
         return True
 
     try:
-        reports_dir = (Path(".files") / "qsar_reports").resolve()
-        reports_dir.mkdir(parents=True, exist_ok=True)
-        basename = "latest_qsar_report"
-        tex_path = reports_dir / f"{basename}.tex"
-        source_path = reports_dir / f"{basename}.md"
+        bundle = cl.user_session.get("last_qsar_publication_bundle")
+        if not bundle:
+            from cs_copilot.tools.reporting.qsar_reporting_toolkit import QSARReportingToolkit
 
-        source_path.write_text(last_report, encoding="utf-8")
-        tex_path.write_text(
-            _markdown_report_to_latex(last_report, title="Rapport QSAR"),
-            encoding="utf-8",
-        )
+            bundle = QSARReportingToolkit().export_publication_report_bundle(
+                report_markdown=last_report,
+                basename="latest_qsar_report",
+                agent=session_agent,
+            )
+            cl.user_session.set("last_qsar_publication_bundle", bundle)
+        files = bundle.get("session_files", {})
 
-        await cl.Message(content="Export LaTeX genere.", author="assistant").send()
-        await _file_bubble_streaming(str(tex_path))
-        await _file_bubble_streaming(str(source_path))
+        await cl.Message(
+            content="Export LaTeX genere avec le bundle publication QSARIA.",
+            author="assistant",
+        ).send()
+        if files.get("latex"):
+            await _file_bubble_streaming(str(files["latex"]))
+        if files.get("markdown"):
+            await _file_bubble_streaming(str(files["markdown"]))
     except Exception as e:
         logger.error("LaTeX shortcut export failed: %s: %s", type(e).__name__, e, exc_info=True)
         await cl.Message(
@@ -1532,7 +1557,7 @@ async def relay(stream):
         assistant = await _stream_line_with_elements(buf, assistant, append_newline=False)
 
     if qsar_mode:
-        final_report = _store_latest_qsar_report(full_content)
+        final_report = _store_latest_qsar_report(full_content, cl.user_session.get("agent"))
         if stream_error is not None:
             final_report = (
                 f"Le workflow QSAR a produit des resultats, mais le fournisseur LLM a interrompu "

@@ -37,22 +37,32 @@ else
     echo "📄 No .env file (optional). Copy .env.example to .env for file-based config."
 fi
 
-# Detect host architecture and export TARGETARCH so docker-compose.yml can
-# forward it to the Dockerfile build arg. On DGX Spark (aarch64) this
-# triggers the NVIDIA NGC PyTorch base with a CUDA-enabled torch build.
-case "$(uname -m)" in
+# Detect host architecture and export build selectors for docker-compose.yml.
+host_arch="$(uname -m)"
+host_os="$(uname -s)"
+case "$host_arch" in
     aarch64|arm64)
         export TARGETARCH=arm64
+        if [ -z "${BASE_FLAVOR:-}" ]; then
+            if [ "$host_os" = "Darwin" ]; then
+                export BASE_FLAVOR=arm64-apple
+            else
+                export BASE_FLAVOR=arm64-dgx
+            fi
+        fi
         ;;
     x86_64|amd64)
         export TARGETARCH=amd64
+        export BASE_FLAVOR="${BASE_FLAVOR:-amd64}"
         ;;
     *)
         export TARGETARCH=amd64
-        echo "⚠️  Unknown host arch $(uname -m); defaulting TARGETARCH=amd64"
+        export BASE_FLAVOR="${BASE_FLAVOR:-amd64}"
+        echo "⚠️  Unknown host arch $host_arch; defaulting TARGETARCH=amd64"
         ;;
 esac
 echo "📌 Build target arch: $TARGETARCH"
+echo "📌 Build base flavor: $BASE_FLAVOR"
 
 # Agno telemetry status
 if [ "${AGNO_TELEMETRY:-false}" = "true" ]; then

@@ -98,8 +98,9 @@ def test_resolve_benchmark_protocol_contract():
     assert toolkit._resolve_benchmark_protocol("challenging_qsar") == "challenging_qsar"
 
 
-def test_expand_candidates_includes_heavy_tabicl_all():
+def test_expand_candidates_includes_heavy_tabicl_all(monkeypatch):
     toolkit = BenchmarkToolkit()
+    monkeypatch.setattr(toolkit.training_toolkit.tabicl_toolkit.backend, "is_available", lambda: True)
     candidates = toolkit._expand_candidates(
         task_type="regression",
         target_columns=["Y"],
@@ -117,8 +118,9 @@ def test_expand_candidates_includes_heavy_tabicl_all():
     assert "tabicl_morgan_rdkit_basic" not in candidate_ids
 
 
-def test_expand_candidates_includes_heavy_lightgbm_all():
+def test_expand_candidates_includes_heavy_lightgbm_all(monkeypatch):
     toolkit = BenchmarkToolkit()
+    monkeypatch.setattr(toolkit.training_toolkit.lightgbm_toolkit.backend, "is_available", lambda: True)
     candidates = toolkit._expand_candidates(
         task_type="regression",
         target_columns=["Y"],
@@ -180,6 +182,21 @@ def test_benchmark_qsar_models_requires_explicit_benchmark_request(tmp_path):
     assert "benchmark_requested=True" in result["reason"]
     assert not (tmp_path / "benchmark_output").exists()
 
+    result = toolkit.benchmark_qsar_models(
+        train_csv=str(train_csv),
+        task_type="regression",
+        target_columns=["Y"],
+        smiles_column="smiles",
+        benchmark_requested=True,
+        output_dir=str(tmp_path / "benchmark_output"),
+        agent=agent,
+    )
+
+    assert result["benchmark_started"] is False
+    assert result["blocked"] is True
+    assert "benchmark_request_text" in result["reason"]
+    assert not (tmp_path / "benchmark_output").exists()
+
 
 def test_benchmark_qsar_models_rejects_plain_validation_protocol_mode(tmp_path):
     train_csv = tmp_path / "dataset_curated.csv"
@@ -195,6 +212,7 @@ def test_benchmark_qsar_models_rejects_plain_validation_protocol_mode(tmp_path):
         smiles_column="smiles",
         benchmark_mode="standard_qsar",
         benchmark_requested=True,
+        benchmark_request_text="compare benchmark models",
         output_dir=str(tmp_path / "benchmark_output"),
         agent=agent,
     )
@@ -202,6 +220,32 @@ def test_benchmark_qsar_models_rejects_plain_validation_protocol_mode(tmp_path):
     assert result["benchmark_started"] is False
     assert result["blocked"] is True
     assert "plain validation protocol" in result["reason"]
+    assert not (tmp_path / "benchmark_output").exists()
+
+
+def test_benchmark_qsar_models_rejects_single_backend_campaign(tmp_path):
+    train_csv = tmp_path / "dataset_curated.csv"
+    pd.DataFrame({"smiles": ["CCO", "CCC"], "Y": [1.0, 2.0]}).to_csv(train_csv, index=False)
+
+    toolkit = BenchmarkToolkit()
+    agent = _fake_agent()
+
+    result = toolkit.benchmark_qsar_models(
+        train_csv=str(train_csv),
+        task_type="regression",
+        target_columns=["Y"],
+        smiles_column="smiles",
+        benchmark_mode="benchmark_standard_qsar",
+        backends=["lightgbm"],
+        benchmark_requested=True,
+        benchmark_request_text="benchmark standard QSAR candidates",
+        output_dir=str(tmp_path / "benchmark_output"),
+        agent=agent,
+    )
+
+    assert result["benchmark_started"] is False
+    assert result["blocked"] is True
+    assert "single backend" in result["reason"]
     assert not (tmp_path / "benchmark_output").exists()
 
 
@@ -356,6 +400,7 @@ def test_benchmark_standard_qsar_persists_all_candidates(tmp_path, monkeypatch):
         benchmark_mode="benchmark_standard_qsar",
         output_dir=str(output_dir),
         benchmark_requested=True,
+        benchmark_request_text="benchmark standard QSAR candidates",
         agent=agent,
     )
 
@@ -397,7 +442,7 @@ def test_benchmark_standard_qsar_persists_all_candidates(tmp_path, monkeypatch):
     assert benchmark_summary["feature_cache"]["feature_cache_dir"].endswith("feature_cache")
 
     leaderboard = pd.read_csv(result["leaderboard_path"])
-    assert set(["candidate_id", "model_id", "backend", "representation", "hardest_split_r2"]).issubset(
+    assert {"candidate_id", "model_id", "backend", "representation", "hardest_split_r2"}.issubset(
         set(leaderboard.columns)
     )
     chemprop_row = leaderboard.loc[leaderboard["candidate_id"] == "chemprop_default"].iloc[0]

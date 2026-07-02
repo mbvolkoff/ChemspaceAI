@@ -100,6 +100,19 @@ def test_team_memory_disabled_removes_persistence(monkeypatch):
     assert team.add_memories_to_context is False
 
 
+def test_qsar_team_training_requests_do_not_route_to_inference(monkeypatch):
+    """QSAR training orchestration should not treat target prediction language as inference."""
+    _patch_lightweight_team_dependencies(monkeypatch)
+    model = _ConstructionModel(id="test-model", provider="test")
+
+    team = teams.get_qsar_agent_team(model, enable_mlflow_tracking=False)
+    instructions = "\n".join(team.instructions)
+
+    assert "variable to predict is still a training/evaluation request" in instructions
+    assert "never launch qsar_report in parallel with an active training job" in instructions
+    assert "never route to model_inference or post-prediction reporting" in instructions
+
+
 def test_agent_factory_merges_defaults_into_shared_session_state():
     """Member factories should preserve shared state while adding their default keys."""
 
