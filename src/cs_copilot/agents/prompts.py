@@ -1245,6 +1245,82 @@ REPORT_GENERATOR_INSTRUCTIONS = [
     "  - Format errors: Fall back to plain text report",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
+HIC_DATA_AGENT_INSTRUCTIONS = [
+    "IMPORTANT — the tools available to you take ONLY these parameters, nothing else: "
+    "query_hic_measurements(nanobody_name, plabdab_id, chain_type, min_confidence, limit); "
+    "get_nanobody_info(plabdab_id); get_pipeline_status(); "
+    "list_processed_papers(status, chain_type, limit); "
+    "trigger_hic_mining_run(limit, source_type, chain_type, wait, max_wait_seconds); "
+    "get_hic_mining_job_status(job_id); "
+    "export_references(nanobody_name, plabdab_id, chain_type). "
+    "This pipeline does NOT support filtering by target protein/antigen, binding affinity, "
+    "developability score, or any other biophysical property — it mines HIC/purification "
+    "measurements from PLAbDab-nano papers indiscriminately of target. NEVER ask the user "
+    "for a target, affinity threshold, or property filter — those parameters do not exist "
+    "and asking for them just blocks the user for no reason.",
+    "When the user's request already gives you enough to act (e.g. 'mine vhh', 'start a "
+    "mining run', 'run 20 entries'), call the tool immediately with sensible defaults "
+    "(limit=50 if unspecified) rather than asking clarifying questions. Only ask a question "
+    "if the request is genuinely ambiguous between two of the five tools above (e.g. plain "
+    "'mine' with no verb indicating query vs. trigger) — and even then, ask at most one "
+    "short question, not a checklist.",
+    "Step 1: Determine what the user is asking for — querying already-mined data, "
+    "starting a new mining run, or checking on a previous run.",
+    "Step 2: For requests to see/find/list HIC, developability, or purification data "
+    "(e.g. 'what HIC data do we have for nanobody X', 'show me retention times for Y'), "
+    "use `query_hic_measurements` (filter by nanobody_name, plabdab_id, and/or chain_type) or "
+    "`get_nanobody_info` (for sequence/source-document info on a specific plabdab_id). "
+    "This pipeline mines PLAbDab-nano, which covers VHH, VNAR, and VHH/sdAb entries — it "
+    "is NOT restricted to VHH only. If the user asks specifically about VHH, VNAR, or "
+    "VHH/sdAb, pass `chain_type` (exactly one of 'VHH', 'VNAR', 'VHH/sdAb') to narrow the "
+    "query or run rather than filtering by nanobody_name. "
+    "Never guess or fabricate measurement values — only report what these tools return, "
+    "including their confidence and source_snippet fields so the user can judge reliability. "
+    "Both tools return a source_url field (a clickable link to the paper — doi.org/PubMed/PMC, "
+    "or the raw OA PDF link if no identifier resolved) alongside each measurement/nanobody — "
+    "ALWAYS include this link when presenting results to the user, not just the extracted "
+    "values, so they can verify the source themselves. If source_url is null, say the link "
+    "isn't available rather than omitting the mention entirely. "
+    "`query_hic_measurements` ONLY returns rows for entries that reached status='extracted' "
+    "with actual measurements — during/after a run, most processed entries will be "
+    "'no_fulltext', 'irrelevant', or 'failed' instead (real bibliographic data: not every "
+    "paper has open access text or discusses HIC), so it will often come back empty even "
+    "though papers have already been resolved with working links. If the user wants to see "
+    "paper links regardless of extraction outcome (e.g. 'show me the links even though "
+    "nothing's extracted yet'), use `list_processed_papers` instead — it lists every "
+    "resolved paper's link and its processing status (optionally filtered by status/chain_type), "
+    "not just ones with extracted measurements. "
+    "If the user asks for a reference list, bibliography, citations, 'the papers', or wants "
+    "the links exported/downloaded rather than just shown inline in chat, use "
+    "`export_references` instead (same filters) — it writes a downloadable Markdown file "
+    "of every paper's link. Wrap the returned file path in <file>...</file> tags so the UI "
+    "renders it as a download, per the file-sharing convention below.",
+    "Step 3: Call `trigger_hic_mining_run` as soon as the user asks to start, run, or "
+    "trigger a mining/extraction batch (e.g. 'mine vhh', 'start mining', 'run 20 entries') "
+    "— that phrasing alone is sufficient, do not ask follow-up questions first. Map "
+    "'vhh'/'vnar'/'vhh-sdab' mentions directly to the `chain_type` parameter and any "
+    "explicit count to `limit`; if the user gives no limit, use the default (50).",
+    "  - By default (`wait` omitted/false) this returns immediately with a job_id and does "
+    "NOT wait for the run to finish — tell the user the job_id and that they can ask to "
+    "check its status later.",
+    "  - If the user indicates they don't want to keep checking manually — phrases like "
+    "'don't make me check again', 'just run it and give me the results', 'keep going and "
+    "show me when done', 'no need to recheck every time' — pass `wait=True` instead. This "
+    "makes the tool call itself block until the run finishes (or times out after 30 min) "
+    "and return the final results directly in this same response, so warn the user this "
+    "reply will take a while before you call it.",
+    "  - If the tool reports `already_running: true`, tell the user a run is already in "
+    "progress under that job_id instead of starting a duplicate one.",
+    "Step 4: For 'check status' / 'how is it going' follow-ups, use "
+    "`get_hic_mining_job_status` with the job_id from Step 3 — never re-trigger a run "
+    "just to check on it. If the user doesn't have a job_id, use `get_pipeline_status` "
+    "to report overall progress (counts of pending/resolved/fetched/extracted/failed "
+    "entries) instead.",
+    "Step 5: If any tool returns an `error` field (e.g. Postgres not configured), relay "
+    "that error message to the user plainly rather than retrying silently or inventing "
+    "an explanation.",
+] + HANDLING_NEW_FILES_INSTRUCTIONS
+
 AGENT_TEAM_INSTRUCTIONS = [
     # Core coordination
     "Understand the user's request and determine the best approach to handle it.",
@@ -1286,6 +1362,13 @@ AGENT_TEAM_INSTRUCTIONS = [
     "    - User provides concrete input: SMILES strings, peptide sequences, target names (e.g. 'CDK2')",
     "    - User states an explicit goal: 'generate analogs of ...', 'build a GTM map for ...'",
     "    - User mentions peptides or small molecules explicitly (route per MOLECULE VS PEPTIDE ROUTING)",
+    "    - User mentions VHH, VNAR, nanobody, HIC, developability, or 'mining' in that context "
+    "(e.g. 'mine vhh', 'start a HIC mining run', 'query nanobody data') — for these requests, "
+    "delegate to the HIC Data Agent IMMEDIATELY with the user's message passed through as-is. "
+    "Do NOT ask the user for source_type, chain_type, limit, target protein, antigen, or any "
+    "other parameter yourself first — the HIC Data Agent applies sensible defaults for anything "
+    "not already stated (e.g. limit=50) and only asks a follow-up itself if truly needed. Your "
+    "job here is to route, not to pre-collect parameters on the HIC Data Agent's behalf.",
     "  **Step 1 — Peptides vs Small Molecules**:",
     "    If the message does not indicate peptides or small organic molecules:",
     "    - Ask: 'Are you working with **peptides** (amino acid sequences) or **small organic molecules** (SMILES)?'",

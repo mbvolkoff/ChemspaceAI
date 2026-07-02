@@ -109,6 +109,7 @@ def get_cs_copilot_agent_team(
         ("molecular_designer", "Molecular Designer"),  # Small-molecule design engines
         ("peptide_designer", "Peptide Designer"),  # Peptide design engines
         ("synplanner", "SynPlanner"),
+        ("hic_data_agent", "HIC Data Agent"),  # HIC/developability mining data + batch triggers
         # Note: Robustness Evaluator excluded from main team (invoked separately for testing)
     ]
 
@@ -165,7 +166,9 @@ def get_cs_copilot_agent_team(
             "• Report Generator: Universal presentation layer for all analysis types\n"
             "• Molecular Designer: Small-molecule design via autoencoder and LLM engines (SMILES, standalone + GTM-guided)\n"
             "• Peptide Designer: Peptide design via WAE and LLM engines + GTM on latent space + DBAASP antimicrobial activity landscapes\n"
-            "• SynPlanner: Retrosynthetic planning for target molecules\n\n"
+            "• SynPlanner: Retrosynthetic planning for target molecules\n"
+            "• HIC Data Agent: Query mined HIC/developability/purification nanobody data, "
+            "trigger background mining batch runs, check mining pipeline/job progress\n\n"
             # Routing prose is generated from the workflow/skill catalog keywords
             # so it can never drift from the deterministic MCP bootstrap routing.
             + render_routing_rules() + "\n\n"
