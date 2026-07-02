@@ -45,7 +45,9 @@ def _prediction_column(frame: pd.DataFrame, target_columns: list[str]) -> str:
     numeric = [column for column in frame.columns if pd.api.types.is_numeric_dtype(frame[column])]
     if numeric:
         return numeric[-1]
-    raise InvalidPredictionInputError("Component prediction output does not contain a numeric prediction column.")
+    raise InvalidPredictionInputError(
+        "Component prediction output does not contain a numeric prediction column."
+    )
 
 
 def _component_representation(component: Dict[str, Any]) -> str:
@@ -147,14 +149,18 @@ class EnsembleBackend(PredictionBackend):
         if not path.exists():
             raise InvalidPredictionInputError(f"Ensemble model path does not exist: {model_path}")
         if path.name != "ensemble.json":
-            raise InvalidPredictionInputError("Ensemble model artifact must be named ensemble.json.")
+            raise InvalidPredictionInputError(
+                "Ensemble model artifact must be named ensemble.json."
+            )
         payload = self._load_payload(path)
         if int(payload.get("schema_version", 0)) != 1:
             raise InvalidPredictionInputError("Unsupported ensemble schema_version.")
         if payload.get("ensemble_kind") != "catalog_consensus_regression":
             raise InvalidPredictionInputError("Unsupported ensemble_kind for this V1 backend.")
         if payload.get("aggregation_strategy") != "median":
-            raise InvalidPredictionInputError("Only median aggregation is supported in ensemble V1.")
+            raise InvalidPredictionInputError(
+                "Only median aggregation is supported in ensemble V1."
+            )
         components = payload.get("components")
         if not isinstance(components, list) or not components:
             raise InvalidPredictionInputError("Ensemble must contain at least one component.")
@@ -169,7 +175,9 @@ class EnsembleBackend(PredictionBackend):
             raise InvalidPredictionInputError("ensemble.json must contain a JSON object.")
         return payload
 
-    def _component_record(self, component: Dict[str, Any], ensemble_record: PredictionModelRecord) -> PredictionModelRecord:
+    def _component_record(
+        self, component: Dict[str, Any], ensemble_record: PredictionModelRecord
+    ) -> PredictionModelRecord:
         task_payload = component.get("task") or {}
         return PredictionModelRecord(
             model_id=str(component.get("model_id")),
@@ -187,8 +195,10 @@ class EnsembleBackend(PredictionBackend):
             applicability_domain=dict(component.get("applicability_domain") or {}),
             task=PredictionTaskSpec(
                 task_type=task_payload.get("task_type") or ensemble_record.task.task_type,
-                smiles_columns=task_payload.get("smiles_columns") or ensemble_record.task.smiles_columns,
-                target_columns=task_payload.get("target_columns") or ensemble_record.task.target_columns,
+                smiles_columns=task_payload.get("smiles_columns")
+                or ensemble_record.task.smiles_columns,
+                target_columns=task_payload.get("target_columns")
+                or ensemble_record.task.target_columns,
             ),
         )
 
@@ -244,7 +254,10 @@ class EnsembleBackend(PredictionBackend):
 
         if needs_rdkit:
             descriptor_set = "all" if "all" in representation else "basic"
-            if descriptor_set == "basic" and len([c for c in expected_columns if c.startswith("desc_")]) > 10:
+            if (
+                descriptor_set == "basic"
+                and len([c for c in expected_columns if c.startswith("desc_")]) > 10
+            ):
                 descriptor_set = "all"
             if descriptor_set == "basic" and prefer_rdkit_all:
                 descriptor_set = "all"
@@ -267,12 +280,15 @@ class EnsembleBackend(PredictionBackend):
                 raise InvalidPredictionInputError(
                     f"Feature table `{feature_csv}` has {len(feature_df)} rows for {len(assembled)} inputs."
                 )
-            if "smiles" in feature_df.columns and not feature_df["smiles"].equals(assembled["smiles"]):
+            if "smiles" in feature_df.columns and not feature_df["smiles"].equals(
+                assembled["smiles"]
+            ):
                 raise InvalidPredictionInputError(
                     f"Feature table `{feature_csv}` is not aligned with the ensemble input SMILES order."
                 )
             feature_columns = [
-                column for column in feature_df.columns
+                column
+                for column in feature_df.columns
                 if column != "smiles" and column not in assembled.columns
             ]
             assembled = pd.concat([assembled, feature_df[feature_columns]], axis=1)
@@ -299,9 +315,12 @@ class EnsembleBackend(PredictionBackend):
         if "ensemble_prediction_std" not in aggregate.columns:
             return []
         rows: list[Dict[str, Any]] = []
-        sorted_indices = aggregate["ensemble_prediction_std"].sort_values(ascending=False).head(limit).index
+        sorted_indices = (
+            aggregate["ensemble_prediction_std"].sort_values(ascending=False).head(limit).index
+        )
         id_columns = [
-            column for column in ("Molecule Name", "molecule_name", "OCNT_ID", "id", "smiles")
+            column
+            for column in ("Molecule Name", "molecule_name", "OCNT_ID", "id", "smiles")
             if column in source_df.columns
         ]
         for index in sorted_indices:
@@ -358,7 +377,10 @@ class EnsembleBackend(PredictionBackend):
             record = self._component_record(component, model_record)
             representation = _component_representation(component).strip().lower()
             expected_columns = _expected_feature_columns(record)
-            if "rdkit_all" in representation or len([c for c in expected_columns if c.startswith("desc_")]) > 10:
+            if (
+                "rdkit_all" in representation
+                or len([c for c in expected_columns if c.startswith("desc_")]) > 10
+            ):
                 prefer_rdkit_all = True
                 break
         failures: list[str] = []
@@ -367,10 +389,19 @@ class EnsembleBackend(PredictionBackend):
             backend_name = str(component.get("backend_name") or "")
             backend = self.backends.get(backend_name)
             if backend is None:
-                failures.append(f"{component.get('model_id')}: unsupported backend `{backend_name}`")
+                failures.append(
+                    f"{component.get('model_id')}: unsupported backend `{backend_name}`"
+                )
                 continue
             record = self._component_record(component, model_record)
-            slug = safe_slug(str(component.get("component_slug") or component.get("model_id") or backend_name)) or backend_name
+            slug = (
+                safe_slug(
+                    str(
+                        component.get("component_slug") or component.get("model_id") or backend_name
+                    )
+                )
+                or backend_name
+            )
             component_path = work_dir / f"{slug}_predictions.csv"
             try:
                 prepared_input_csv = self._prepare_component_input_csv(
@@ -417,7 +448,9 @@ class EnsembleBackend(PredictionBackend):
                 failures.append(f"{component.get('model_id')}: {exc}")
 
         if failures:
-            raise PredictionExecutionError("Ensemble component inference failed: " + " | ".join(failures))
+            raise PredictionExecutionError(
+                "Ensemble component inference failed: " + " | ".join(failures)
+            )
         if not component_columns:
             raise PredictionExecutionError("No component predictions were produced.")
 
@@ -483,4 +516,6 @@ class EnsembleBackend(PredictionBackend):
         *,
         extra_args: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        raise BackendNotAvailableError("EnsembleBackend is post-hoc only and does not train component models.")
+        raise BackendNotAvailableError(
+            "EnsembleBackend is post-hoc only and does not train component models."
+        )

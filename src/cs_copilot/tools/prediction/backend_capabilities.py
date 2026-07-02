@@ -115,10 +115,7 @@ def get_backend_capabilities(
 
 def describe_backend_capabilities() -> Dict[str, Dict[str, object]]:
     """Return all known backend capabilities as serializable dictionaries."""
-    return {
-        name: capabilities.as_dict()
-        for name, capabilities in BACKEND_CAPABILITIES.items()
-    }
+    return {name: capabilities.as_dict() for name, capabilities in BACKEND_CAPABILITIES.items()}
 
 
 def enrich_backend_environment(

@@ -73,7 +73,9 @@ def _coerce_split_sizes(split_sizes: Optional[List[float]]) -> List[float]:
     if not split_sizes:
         return [0.8, 0.1, 0.1]
     if len(split_sizes) != 3:
-        raise InvalidPredictionInputError("split_sizes must contain exactly 3 values: train, val, test.")
+        raise InvalidPredictionInputError(
+            "split_sizes must contain exactly 3 values: train, val, test."
+        )
     total = float(sum(split_sizes))
     if total <= 0:
         raise InvalidPredictionInputError("split_sizes must sum to a positive value.")
@@ -220,7 +222,9 @@ class TabICLBackend(PredictionBackend):
                 explicit = [explicit]
             missing = [column for column in explicit if column not in df.columns]
             if missing:
-                raise InvalidPredictionInputError(f"Requested feature columns are missing: {missing}")
+                raise InvalidPredictionInputError(
+                    f"Requested feature columns are missing: {missing}"
+                )
             leaked = [
                 column
                 for column in explicit
@@ -293,7 +297,9 @@ class TabICLBackend(PredictionBackend):
                     shutil.copy2(candidate_path, destination)
                     return str(destination)
                 except Exception as exc:
-                    logger.warning("Could not persist TabICL checkpoint to %s: %s", destination, exc)
+                    logger.warning(
+                        "Could not persist TabICL checkpoint to %s: %s", destination, exc
+                    )
                     return None
         return None
 
@@ -307,14 +313,18 @@ class TabICLBackend(PredictionBackend):
         extra_args: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if return_uncertainty:
-            raise InvalidPredictionInputError("TabICL V1 does not support predictive uncertainty export.")
+            raise InvalidPredictionInputError(
+                "TabICL V1 does not support predictive uncertainty export."
+            )
 
         model_path = self.validate_model_path(model_record.model_path)
         try:
             with model_path.open("rb") as fh:
                 estimator = pickle.load(fh)
         except Exception as exc:
-            raise PredictionExecutionError(f"Could not load TabICL model artifact {model_path}: {exc}") from exc
+            raise PredictionExecutionError(
+                f"Could not load TabICL model artifact {model_path}: {exc}"
+            ) from exc
 
         with S3.open(input_csv, "r") as fh:
             df = _strip_unnamed_columns(pd.read_csv(fh))
@@ -326,7 +336,9 @@ class TabICLBackend(PredictionBackend):
 
         missing_features = [column for column in feature_columns if column not in df.columns]
         if missing_features:
-            raise InvalidPredictionInputError(f"Prediction input is missing feature columns: {missing_features}")
+            raise InvalidPredictionInputError(
+                f"Prediction input is missing feature columns: {missing_features}"
+            )
 
         X = df[feature_columns].copy()
         try:
@@ -382,11 +394,17 @@ class TabICLBackend(PredictionBackend):
             raise InvalidPredictionInputError(f"Missing target column: {target_column}")
 
         feature_columns = self._select_feature_columns(dataset, [target_column], sanitized_args)
-        working = dataset[feature_columns + [target_column] + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]].copy()
+        working = dataset[
+            feature_columns
+            + [target_column]
+            + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
+        ].copy()
         working[target_column] = pd.to_numeric(working[target_column], errors="coerce")
         working = working.dropna(subset=[target_column]).reset_index(drop=True)
         if len(working) < 10:
-            raise InvalidPredictionInputError("TabICL V1 requires at least 10 rows after target cleanup.")
+            raise InvalidPredictionInputError(
+                "TabICL V1 requires at least 10 rows after target cleanup."
+            )
 
         if split_payload is None:
             split_payload = build_tabular_split_payload(
@@ -397,7 +415,11 @@ class TabICLBackend(PredictionBackend):
                 smiles_column="smiles" if "smiles" in working.columns else None,
                 feature_columns=feature_columns,
             )
-        if not isinstance(split_payload, list) or not split_payload or not isinstance(split_payload[0], dict):
+        if (
+            not isinstance(split_payload, list)
+            or not split_payload
+            or not isinstance(split_payload[0], dict)
+        ):
             raise InvalidPredictionInputError(
                 "TabICL split_payload must be a non-empty list with train/val/test index mappings."
             )
@@ -407,7 +429,9 @@ class TabICLBackend(PredictionBackend):
         val_indices = [int(idx) for idx in (split_map.get("val") or [])]
         test_indices = [int(idx) for idx in (split_map.get("test") or [])]
         if not train_indices or not val_indices or not test_indices:
-            raise InvalidPredictionInputError("TabICL split payload must provide non-empty train/val/test indices.")
+            raise InvalidPredictionInputError(
+                "TabICL split payload must provide non-empty train/val/test indices."
+            )
         train_df = working.iloc[train_indices].reset_index(drop=True)
         val_df = working.iloc[val_indices].reset_index(drop=True)
         test_df = working.iloc[test_indices].reset_index(drop=True)
@@ -451,16 +475,16 @@ class TabICLBackend(PredictionBackend):
         heartbeat_label = str(sanitized_args.get("heartbeat_label") or split_type)
         heartbeat_run_index = sanitized_args.get("heartbeat_run_index")
         heartbeat_total_runs = sanitized_args.get("heartbeat_total_runs")
-        heartbeat_path = Path(str(heartbeat_path_raw)).expanduser().resolve() if heartbeat_path_raw else None
+        heartbeat_path = (
+            Path(str(heartbeat_path_raw)).expanduser().resolve() if heartbeat_path_raw else None
+        )
         heartbeat_stop = threading.Event()
         heartbeat_thread: Optional[threading.Thread] = None
 
         def _emit_heartbeat() -> None:
             progress_message = None
             if heartbeat_run_index and heartbeat_total_runs:
-                progress_message = (
-                    f"TabICL training progress: run {heartbeat_run_index}/{heartbeat_total_runs} - {heartbeat_label}"
-                )
+                progress_message = f"TabICL training progress: run {heartbeat_run_index}/{heartbeat_total_runs} - {heartbeat_label}"
             payload = {
                 "status": "running",
                 "phase": "fit",
@@ -550,7 +574,11 @@ class TabICLBackend(PredictionBackend):
         predictions_df = pd.DataFrame(
             {
                 **(
-                    {column: test_df[column].reset_index(drop=True) for column in ("Drug_ID", "smiles") if column in test_df.columns}
+                    {
+                        column: test_df[column].reset_index(drop=True)
+                        for column in ("Drug_ID", "smiles")
+                        if column in test_df.columns
+                    }
                 ),
                 f"{target_column}_true": y_test.reset_index(drop=True),
                 target_column: y_pred.reset_index(drop=True),
@@ -599,7 +627,7 @@ class TabICLBackend(PredictionBackend):
             'backend_name = "tabicl"',
             'task_type = "regression"',
             f'target_column = "{target_column}"',
-            f'random_state = {random_state}',
+            f"random_state = {random_state}",
             f'split_type = "{split_type}"',
             f'validation_protocol = "{validation_protocol}"',
             f'checkpoint_version = "{checkpoint_cfg["checkpoint_version"]}"',

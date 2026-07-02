@@ -49,7 +49,9 @@ def positions_text(position_dict: Any) -> str:
     return " ".join(position.format() for position in position_dict.keys())
 
 
-def _validate_supported_configs(configs: Sequence[dict[str, str]], abnumber_path: str | None = None) -> None:
+def _validate_supported_configs(
+    configs: Sequence[dict[str, str]], abnumber_path: str | None = None
+) -> None:
     _, _, supported_cdr_definitions, supported_schemes = _import_abnumber(abnumber_path)
     unsupported = [
         config
@@ -78,9 +80,7 @@ def extract_abnumber_cdr_table(
         raise ValueError(f"Unsupported AbNumber numbering scheme: {numbering_scheme}")
 
     cdr_definitions = cdr_definitions or resolve_abnumber_cdr_definitions(abnumber_path)
-    unsupported_definitions = sorted(
-        set(cdr_definitions.values()) - set(supported_cdr_definitions)
-    )
+    unsupported_definitions = sorted(set(cdr_definitions.values()) - set(supported_cdr_definitions))
     if unsupported_definitions:
         raise ValueError(f"Unsupported AbNumber CDR definitions: {unsupported_definitions}")
 
@@ -158,7 +158,9 @@ def abnumber_long_to_wide(
     if cdr_long_df.empty:
         return cdr_wide_df
     for cdr_label in cdr_definitions:
-        part = cdr_long_df.loc[cdr_long_df["cdr_label"] == cdr_label, ["sequence_id", *value_columns]]
+        part = cdr_long_df.loc[
+            cdr_long_df["cdr_label"] == cdr_label, ["sequence_id", *value_columns]
+        ]
         part = part.rename(columns={column: f"{cdr_label}_{column}" for column in value_columns})
         cdr_wide_df = cdr_wide_df.merge(part, on="sequence_id", how="left")
     return cdr_wide_df
@@ -218,11 +220,19 @@ def extract_biophi_compatible_cdr_table(
                     )
             except ChainParseError as exc:
                 errors.append(
-                    {"sequence_id": record.sequence_id, "cdr_label": config["cdr_label"], "error": repr(exc)}
+                    {
+                        "sequence_id": record.sequence_id,
+                        "cdr_label": config["cdr_label"],
+                        "error": repr(exc),
+                    }
                 )
             except Exception as exc:  # noqa: BLE001 - preserve row-level parse failures
                 errors.append(
-                    {"sequence_id": record.sequence_id, "cdr_label": config["cdr_label"], "error": repr(exc)}
+                    {
+                        "sequence_id": record.sequence_id,
+                        "cdr_label": config["cdr_label"],
+                        "error": repr(exc),
+                    }
                 )
 
     cdr_long_df = pd.DataFrame(rows)

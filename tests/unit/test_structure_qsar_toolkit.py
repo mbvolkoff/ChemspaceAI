@@ -227,9 +227,15 @@ def test_prepare_structure_qsar_dataset(monkeypatch):
     captured = {}
 
     class _FakeMolFeat:
-        def build_tabular_qsar_dataset(self, base_csv, feature_csvs, join_on, canonicalize_smiles_join):
+        def build_tabular_qsar_dataset(
+            self, base_csv, feature_csvs, join_on, canonicalize_smiles_join
+        ):
             captured.update(
-                {"join_on": join_on, "canon": canonicalize_smiles_join, "feature_csvs": feature_csvs}
+                {
+                    "join_on": join_on,
+                    "canon": canonicalize_smiles_join,
+                    "feature_csvs": feature_csvs,
+                }
             )
             return {"output_csv": "train.csv"}
 
@@ -304,7 +310,10 @@ def test_predict_sequences(monkeypatch):
 def test_force_random_split_strategy():
     from cs_copilot.tools.prediction.qsar_training_toolkit import _force_random_split_strategy
 
-    assert _force_random_split_strategy(None) == ({"type": "holdout", "split_family": "random"}, True)
+    assert _force_random_split_strategy(None) == (
+        {"type": "holdout", "split_family": "random"},
+        True,
+    )
     coerced, changed = _force_random_split_strategy({"type": "holdout", "split_family": "scaffold"})
     assert coerced["split_family"] == "random" and changed is True
     coerced, changed = _force_random_split_strategy({"type": "holdout", "split_family": "random"})
@@ -319,9 +328,9 @@ def test_has_smiles_signal(tmp_path):
     assert _has_smiles_signal(str(smiles_csv), "smiles") is True
 
     struct_csv = tmp_path / "struct.csv"
-    pd.DataFrame(
-        {"structure_id": ["seq_0001", "seq_0002"], "desc3d_sasa": [1.0, 2.0]}
-    ).to_csv(struct_csv, index=False)
+    pd.DataFrame({"structure_id": ["seq_0001", "seq_0002"], "desc3d_sasa": [1.0, 2.0]}).to_csv(
+        struct_csv, index=False
+    )
     assert _has_smiles_signal(str(struct_csv), "structure_id") is False
     # Missing column -> treated as no molecule signal (not a molecule dataset).
     assert _has_smiles_signal(str(struct_csv), "nope") is False

@@ -356,7 +356,9 @@ class BenchmarkToolkit(Toolkit):
         temporary_model_id = f"{candidate['candidate_id']}_session"
         model_path = result.get("best_model_path") or result.get("model_path")
         if not model_path:
-            raise ValueError(f"Candidate {candidate['candidate_id']} did not produce a model artifact path.")
+            raise ValueError(
+                f"Candidate {candidate['candidate_id']} did not produce a model artifact path."
+            )
 
         metrics_payload = (
             ((result.get("validation_assessment") or {}).get("aggregated_split_metrics"))
@@ -395,7 +397,9 @@ class BenchmarkToolkit(Toolkit):
                 "training_profile": training_profile,
                 "campaign_root": str(campaign_root),
                 "seed_policy": result.get("seed_policy") or campaign_seed_policy,
-                "seed_policy_report": seed_policy_reporting_text(result.get("seed_policy") or campaign_seed_policy),
+                "seed_policy_report": seed_policy_reporting_text(
+                    result.get("seed_policy") or campaign_seed_policy
+                ),
                 "campaign_seed_policy": campaign_seed_policy,
                 "reproducibility": seed_policy_reproducibility_metadata(
                     result.get("seed_policy") or campaign_seed_policy
@@ -445,7 +449,9 @@ class BenchmarkToolkit(Toolkit):
         random_family = aggregated.get("random") or {}
         scaffold_family = aggregated.get("scaffold") or {}
         kmeans_family = aggregated.get("cluster_kmeans") or {}
-        hardest_r2 = _safe_float((hardest_family or {}).get("r2_mean") or (hardest_family or {}).get("r2"))
+        hardest_r2 = _safe_float(
+            (hardest_family or {}).get("r2_mean") or (hardest_family or {}).get("r2")
+        )
         delta_vs_random = validation_assessment.get("delta_vs_random") or {}
         hardest_delta_r2 = None
         if hardest_split:
@@ -459,18 +465,24 @@ class BenchmarkToolkit(Toolkit):
             "protocol": benchmark_protocol,
             "random_r2": _safe_float(random_family.get("r2_mean") or random_family.get("r2")),
             "scaffold_r2": _safe_float(scaffold_family.get("r2_mean") or scaffold_family.get("r2")),
-            "cluster_kmeans_r2": _safe_float(kmeans_family.get("r2_mean") or kmeans_family.get("r2")),
+            "cluster_kmeans_r2": _safe_float(
+                kmeans_family.get("r2_mean") or kmeans_family.get("r2")
+            ),
             "hardest_split": hardest_split,
             "hardest_split_r2": hardest_r2,
             "delta_r2": hardest_delta_r2,
             "random_family_r2_mean": _safe_float(random_family.get("r2_mean")),
             "random_family_r2_std": _safe_float(random_family.get("r2_std")),
-            "train_time_s": _safe_float((result.get("training_durations") or {}).get("total_duration_seconds")),
+            "train_time_s": _safe_float(
+                (result.get("training_durations") or {}).get("total_duration_seconds")
+            ),
             "status": persisted.get("status"),
             "internal_model_root": persisted.get("model_root"),
             "best_model_path": persisted.get("model_path"),
             "feature_cache_key": (result.get("feature_preparation") or {}).get("feature_cache_key"),
-            "feature_cache_status": (result.get("feature_preparation") or {}).get("feature_cache_status"),
+            "feature_cache_status": (result.get("feature_preparation") or {}).get(
+                "feature_cache_status"
+            ),
             "feature_cache_hits": (result.get("feature_preparation") or {}).get("cache_hits"),
             "feature_cache_misses": (result.get("feature_preparation") or {}).get("cache_misses"),
         }
@@ -485,7 +497,7 @@ class BenchmarkToolkit(Toolkit):
         validation_assessment = result.get("validation_assessment") or {}
         split_summaries: List[Dict[str, Any]] = []
         for split_result in result.get("split_results") or []:
-            metrics = ((split_result.get("metrics") or {}).get("test") or {})
+            metrics = (split_result.get("metrics") or {}).get("test") or {}
             split_summaries.append(
                 {
                     "strategy_label": split_result.get("strategy_label"),
@@ -542,12 +554,18 @@ class BenchmarkToolkit(Toolkit):
         best_overall = ranked[0]["candidate_id"] if ranked else None
         best_hardest = max(
             rows,
-            key=lambda row: row.get("hardest_split_r2") if row.get("hardest_split_r2") is not None else float("-inf"),
+            key=lambda row: (
+                row.get("hardest_split_r2")
+                if row.get("hardest_split_r2") is not None
+                else float("-inf")
+            ),
             default=None,
         )
         best_fast = min(
             rows,
-            key=lambda row: row.get("train_time_s") if row.get("train_time_s") is not None else float("inf"),
+            key=lambda row: (
+                row.get("train_time_s") if row.get("train_time_s") is not None else float("inf")
+            ),
             default=None,
         )
         best_stability = None
@@ -599,7 +617,8 @@ class BenchmarkToolkit(Toolkit):
         lines.append(f"- Suggested profile: `{compute_environment.get('suggested_profile')}`")
         lines.append(f"- Campaign seed: `{campaign_seed_policy.get('campaign_seed')}`")
         split_seed_text = ", ".join(
-            f"{item.get('label')}={item.get('seed')}" for item in campaign_seed_policy.get("split_runs", [])
+            f"{item.get('label')}={item.get('seed')}"
+            for item in campaign_seed_policy.get("split_runs", [])
         )
         if split_seed_text:
             lines.append(f"- Shared split seeds: `{split_seed_text}`")
@@ -623,7 +642,9 @@ class BenchmarkToolkit(Toolkit):
         lines.append("")
         lines.append("## Leaderboard")
         lines.append("")
-        lines.append("| candidate_id | backend | representation | hardest_split | hardest_split_r2 | random_r2 | scaffold_r2 | cluster_kmeans_r2 | delta_r2 | train_time_s | status |")
+        lines.append(
+            "| candidate_id | backend | representation | hardest_split | hardest_split_r2 | random_r2 | scaffold_r2 | cluster_kmeans_r2 | delta_r2 | train_time_s | status |"
+        )
         lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---|")
         for row in self._rank_summary_rows(candidate_rows):
             lines.append(
@@ -634,10 +655,18 @@ class BenchmarkToolkit(Toolkit):
                         str(row.get("backend") or ""),
                         str(row.get("representation") or ""),
                         str(row.get("hardest_split") or ""),
-                        f"{row['hardest_split_r2']:.3f}" if row.get("hardest_split_r2") is not None else "",
+                        (
+                            f"{row['hardest_split_r2']:.3f}"
+                            if row.get("hardest_split_r2") is not None
+                            else ""
+                        ),
                         f"{row['random_r2']:.3f}" if row.get("random_r2") is not None else "",
                         f"{row['scaffold_r2']:.3f}" if row.get("scaffold_r2") is not None else "",
-                        f"{row['cluster_kmeans_r2']:.3f}" if row.get("cluster_kmeans_r2") is not None else "",
+                        (
+                            f"{row['cluster_kmeans_r2']:.3f}"
+                            if row.get("cluster_kmeans_r2") is not None
+                            else ""
+                        ),
                         f"{row['delta_r2']:.3f}" if row.get("delta_r2") is not None else "",
                         f"{row['train_time_s']:.3f}" if row.get("train_time_s") is not None else "",
                         str(row.get("status") or ""),
@@ -656,7 +685,7 @@ class BenchmarkToolkit(Toolkit):
             validation_assessment = item.get("validation_assessment") or {}
             lines.append(f"- hardest split: `{validation_assessment.get('hardest_split')}`")
             for split_result in item.get("split_results") or []:
-                metrics = ((split_result.get("metrics") or {}).get("test") or {})
+                metrics = (split_result.get("metrics") or {}).get("test") or {}
                 lines.append(
                     f"- `{split_result.get('strategy_label')}`: "
                     f"R²={metrics.get('r2')}, RMSE={metrics.get('rmse')}, MAE={metrics.get('mae')}, MSE={metrics.get('mse')}"
@@ -880,7 +909,9 @@ class BenchmarkToolkit(Toolkit):
         feature_cache = {
             "feature_cache_dir": str(campaign_root / "feature_cache"),
             "cache_hits": sum(int(row.get("feature_cache_hits") or 0) for row in candidate_rows),
-            "cache_misses": sum(int(row.get("feature_cache_misses") or 0) for row in candidate_rows),
+            "cache_misses": sum(
+                int(row.get("feature_cache_misses") or 0) for row in candidate_rows
+            ),
         }
 
         leaderboard_path = campaign_root / "leaderboard.csv"

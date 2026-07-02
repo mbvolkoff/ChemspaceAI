@@ -99,12 +99,7 @@ def test_publication_latex_renderer_accepts_agent_markdown_and_unicode():
     add_paragraph_block(
         section,
         title="",
-        text=(
-            "### Direct table\n\n"
-            "| A | B |\n"
-            "|---|---|\n"
-            "| a | b |"
-        ),
+        text=("### Direct table\n\n" "| A | B |\n" "|---|---|\n" "| a | b |"),
     )
     add_paragraph_block(
         section,
@@ -138,7 +133,18 @@ def test_publication_latex_renderer_accepts_agent_markdown_and_unicode():
                 "RMSE scaffold",
                 "MAE scaffold",
             ],
-            "rows": [["Morgan Count", "Morgan count fingerprints", "0,574", "0,747", "0,548", "0,532", "0,723", "0,548"]],
+            "rows": [
+                [
+                    "Morgan Count",
+                    "Morgan count fingerprints",
+                    "0,574",
+                    "0,747",
+                    "0,548",
+                    "0,532",
+                    "0,723",
+                    "0,548",
+                ]
+            ],
         }
     )
 
@@ -168,7 +174,10 @@ def test_publication_latex_renderer_accepts_agent_markdown_and_unicode():
     assert r"\small" in latex
     assert r"\setlength{\tabcolsep}{1pt}" in latex
     assert r"\begin{longtable}{@{}L{0.13\textwidth}L{0.18\textwidth}" in latex
-    assert r"\caption{Performances des modèles candidats LightGBM.}\label{tab:performance-metrics}\\" in latex
+    assert (
+        r"\caption{Performances des modèles candidats LightGBM.}\label{tab:performance-metrics}\\"
+        in latex
+    )
 
 
 def test_publication_latex_renderer_uses_report_language_for_babel_and_date():
@@ -450,7 +459,10 @@ def test_export_publication_report_bundle_writes_session_files(monkeypatch, tmp_
     assert "Materials and Methods" in Path(files["markdown"]).read_text()
     assert "\\begin{document}" in Path(files["latex"]).read_text()
     assert json.loads(Path(files["notebook"]).read_text())["nbformat"] == 4
-    assert json.loads(Path(files["payload"]).read_text())["title"] == "Merck HIC VHH Publication Report"
+    assert (
+        json.loads(Path(files["payload"]).read_text())["title"]
+        == "Merck HIC VHH Publication Report"
+    )
     assert json.loads(Path(files["manifest"]).read_text())["report_id"] == "merck_hic_report"
     with zipfile.ZipFile(files["zip"]) as archive:
         assert {
@@ -460,13 +472,18 @@ def test_export_publication_report_bundle_writes_session_files(monkeypatch, tmp_
             "report.payload.json",
             "artifact_manifest.json",
         }.issubset(set(archive.namelist()))
-    assert agent.session_state["qsar_report"]["last_result"]["publication_bundle"]["report_id"] == "merck_hic_report"
+    assert (
+        agent.session_state["qsar_report"]["last_result"]["publication_bundle"]["report_id"]
+        == "merck_hic_report"
+    )
 
 
 def test_publication_latex_renderer_skips_appendix_like_sections():
     payload = _payload()
     generated_files = add_section(payload, title="6. Artefacts et fichiers générés")
-    add_paragraph_block(generated_files, title="", text="Ce bloc ne doit pas apparaitre dans le papier.")
+    add_paragraph_block(
+        generated_files, title="", text="Ce bloc ne doit pas apparaitre dans le papier."
+    )
 
     latex = render_report_payload_to_latex(payload)
 
@@ -519,15 +536,22 @@ def test_export_publication_report_bundle_copies_figure_files(monkeypatch, tmp_p
         )
     finally:
         S3.prefix = original_prefix
-    assert Path(second["session_files"]["figures"]["figures/01_parity_random.png"]).read_bytes() == b"plot-a"
+    assert (
+        Path(second["session_files"]["figures"]["figures/01_parity_random.png"]).read_bytes()
+        == b"plot-a"
+    )
 
 
 def test_publication_export_auto_adds_persisted_parity_plots(monkeypatch, tmp_path):
     original_prefix = _reset_storage(monkeypatch, tmp_path)
     random_plot = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_random_seed_1.png"
-    random_plot_rmse = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_random_seed_1_rmse.png"
+    random_plot_rmse = (
+        tmp_path / "model" / "artifacts" / "plots" / "parity_plot_random_seed_1_rmse.png"
+    )
     scaffold_plot = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_scaffold.png"
-    scaffold_plot_rmse = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_scaffold_rmse.png"
+    scaffold_plot_rmse = (
+        tmp_path / "model" / "artifacts" / "plots" / "parity_plot_scaffold_rmse.png"
+    )
     residual_plot = tmp_path / "model" / "artifacts" / "plots" / "residuals_plot_scaffold.png"
     random_plot.parent.mkdir(parents=True)
     random_plot.write_bytes(b"random-plot")
@@ -577,8 +601,14 @@ def test_publication_export_auto_adds_persisted_parity_plots(monkeypatch, tmp_pa
         "figures/01_parity_plot_random_seed_1_rmse.png",
         "figures/02_parity_plot_scaffold_rmse.png",
     }
-    assert Path(figures["figures/01_parity_plot_random_seed_1_rmse.png"]).read_bytes() == b"random-rmse-plot"
-    assert Path(figures["figures/02_parity_plot_scaffold_rmse.png"]).read_bytes() == b"scaffold-rmse-plot"
+    assert (
+        Path(figures["figures/01_parity_plot_random_seed_1_rmse.png"]).read_bytes()
+        == b"random-rmse-plot"
+    )
+    assert (
+        Path(figures["figures/02_parity_plot_scaffold_rmse.png"]).read_bytes()
+        == b"scaffold-rmse-plot"
+    )
     markdown_out = Path(result["session_files"]["markdown"]).read_text()
     assert "![Random split](figures/01_parity_plot_random_seed_1_rmse.png)" in markdown_out
     assert "![Scaffold split](figures/02_parity_plot_scaffold_rmse.png)" in markdown_out
@@ -602,7 +632,14 @@ def test_legacy_latex_export_routes_publication_payload_to_bundle(monkeypatch, t
         S3.prefix = original_prefix
 
     assert result["exported"] is True
-    assert set(result["session_files"]) == {"markdown", "latex", "notebook", "payload", "manifest", "zip"}
+    assert set(result["session_files"]) == {
+        "markdown",
+        "latex",
+        "notebook",
+        "payload",
+        "manifest",
+        "zip",
+    }
     assert result["report_id"] == "publication_redirect"
 
 
@@ -685,12 +722,27 @@ def test_late_attach_publication_report_to_model_copies_figures(monkeypatch, tmp
 def test_qsar_report_prompt_requires_publication_export_and_no_invented_citations():
     instructions = "\n".join(QSAR_REPORT_INSTRUCTIONS)
 
-    assert "`Introduction`, `Materials and Methods`, `Results`, `Discussion`, `Conclusion`" in instructions
+    assert (
+        "`Introduction`, `Materials and Methods`, `Results`, `Discussion`, `Conclusion`"
+        in instructions
+    )
     assert "at most five pages" in instructions
-    assert "Do not create standalone `Reproducibility`, `Artifacts`, `Generated files`, or `Files` sections" in instructions
-    assert "Do not create standalone `Domaines d'applicabilite`, `Applicability domain`, `Evaluation de gouvernance`, or `Governance` subsections or paragraphs" in instructions
-    assert "omit Activity Cliffs/SALI, applicability-domain/AD, and governance/status discussion entirely" in instructions
-    assert "Do not add a `Fichiers exportes`, `Fichiers generes`, `Artifacts`, or file-inventory section inside the scientific report body" in instructions
+    assert (
+        "Do not create standalone `Reproducibility`, `Artifacts`, `Generated files`, or `Files` sections"
+        in instructions
+    )
+    assert (
+        "Do not create standalone `Domaines d'applicabilite`, `Applicability domain`, `Evaluation de gouvernance`, or `Governance` subsections or paragraphs"
+        in instructions
+    )
+    assert (
+        "omit Activity Cliffs/SALI, applicability-domain/AD, and governance/status discussion entirely"
+        in instructions
+    )
+    assert (
+        "Do not add a `Fichiers exportes`, `Fichiers generes`, `Artifacts`, or file-inventory section inside the scientific report body"
+        in instructions
+    )
     assert "outside the report body" in instructions
     assert "PUBLICATION_CONTEXT_PACKET" in instructions
     assert "call `fetch_publication_context_url` first" in instructions
@@ -698,10 +750,15 @@ def test_qsar_report_prompt_requires_publication_export_and_no_invented_citation
     assert "final `References` section after `Conclusion`" in instructions
     assert "Only list sources that are actually cited" in instructions
     assert "Do not introduce untrained backends, speculative future-work roadmaps" in instructions
-    assert "Never call prediction-history tools, dataframe probes, `build_prediction_report_payload`" in instructions
+    assert (
+        "Never call prediction-history tools, dataframe probes, `build_prediction_report_payload`"
+        in instructions
+    )
     assert "do not fabricate literature background" in instructions
     assert "call `export_publication_report_bundle` before the final answer" in instructions
-    assert "do not call `build_prediction_report_payload`, `export_qsar_latex_report`" in instructions
+    assert (
+        "do not call `build_prediction_report_payload`, `export_qsar_latex_report`" in instructions
+    )
     assert "`report.payload.json` and `artifact_manifest.json`" in instructions
     assert "data/model_assets/internal/<model_id>/artifacts/reports/<report_id>/" in instructions
 

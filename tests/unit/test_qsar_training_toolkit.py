@@ -5,7 +5,9 @@ from pathlib import Path
 from cs_copilot.tools.prediction.qsar_training_toolkit import QSARTrainingToolkit
 
 
-def _fake_train_result(tmp_path: Path, *, backend_name: str, representation_name: str, validation_protocol: str):
+def _fake_train_result(
+    tmp_path: Path, *, backend_name: str, representation_name: str, validation_protocol: str
+):
     model_path = tmp_path / backend_name / representation_name / "model_0" / "best.pkl"
     model_path.parent.mkdir(parents=True, exist_ok=True)
     model_path.write_text("fake-model")
@@ -128,7 +130,9 @@ def test_standard_qsar_tabular_training_runs_modern_representation_campaign(tmp_
     assert result["persistence_plan"]["persist_all_candidates"] is True
     assert result["persistence_plan"]["candidate_count"] == 3
     assert len(result["candidate_registry_payloads"]) == 3
-    assert all(item["registry_payload"].get("model_id") for item in result["candidate_registry_payloads"])
+    assert all(
+        item["registry_payload"].get("model_id") for item in result["candidate_registry_payloads"]
+    )
     assert result["campaign_duration_seconds"] >= 0
     assert "feature_columns" not in result
     assert result["feature_columns_count"] == 64
@@ -264,7 +268,9 @@ def test_explicit_morgan_only_standard_qsar_keeps_single_representation(tmp_path
     assert result["representation_name"] == "morgan_only"
 
 
-def test_repeated_holdout_single_representation_returns_registry_payload_for_each_split(tmp_path, monkeypatch):
+def test_repeated_holdout_single_representation_returns_registry_payload_for_each_split(
+    tmp_path, monkeypatch
+):
     toolkit = QSARTrainingToolkit()
 
     monkeypatch.setattr(
@@ -317,7 +323,12 @@ def test_repeated_holdout_single_representation_returns_registry_payload_for_eac
         "random_repeat_2",
         "random_repeat_3",
     ]
-    assert len({item["registry_payload"]["model_id"] for item in result["candidate_registry_payloads"]}) == 3
+    assert (
+        len(
+            {item["registry_payload"]["model_id"] for item in result["candidate_registry_payloads"]}
+        )
+        == 3
+    )
 
 
 def test_fast_local_tabular_training_uses_rdkit_all_single_candidate(tmp_path, monkeypatch):

@@ -65,8 +65,7 @@ def cdr_region_physchem_features(
 
 def prefixed_cdr_features(sequence: object, prefix: str) -> dict[str, float | int | str]:
     return {
-        f"{prefix}_{key}": value
-        for key, value in cdr_region_physchem_features(sequence).items()
+        f"{prefix}_{key}": value for key, value in cdr_region_physchem_features(sequence).items()
     }
 
 
@@ -137,7 +136,9 @@ def cdr_physchem_features(cdr_wide_df: pd.DataFrame, *, cdr_source: str = "auto"
     raise ValueError("cdr_source must be one of: auto, abnumber, biophi")
 
 
-def full_sequence_physchem_features(df: pd.DataFrame, sequence_col: str = "sequence") -> pd.DataFrame:
+def full_sequence_physchem_features(
+    df: pd.DataFrame, sequence_col: str = "sequence"
+) -> pd.DataFrame:
     """Apply the full basic feature set to an existing sequence table."""
 
     rows = []

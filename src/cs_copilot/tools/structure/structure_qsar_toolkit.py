@@ -503,7 +503,11 @@ class StructureQSARToolkit(Toolkit):
                 )
             else:
                 fold_failures.append(
-                    {"structure_id": structure_id, "stage": "fold", "error": prediction.get("error")}
+                    {
+                        "structure_id": structure_id,
+                        "stage": "fold",
+                        "error": prediction.get("error"),
+                    }
                 )
 
         if not folded:
@@ -533,9 +537,7 @@ class StructureQSARToolkit(Toolkit):
         if STRUCTURE_ID_COLUMN not in feature_df.columns:
             raise StructureQSARError("Feature table is missing the structure_id column.")
         valid_ids = [str(value) for value in feature_df[STRUCTURE_ID_COLUMN].tolist()]
-        feature_columns = [
-            column for column in feature_df.columns if column != STRUCTURE_ID_COLUMN
-        ]
+        feature_columns = [column for column in feature_df.columns if column != STRUCTURE_ID_COLUMN]
 
         # 3) Restrict the labels base to successfully-featurized structures, then
         #    reuse build_tabular_qsar_dataset for a strict 1:1 join on structure_id.
@@ -719,9 +721,7 @@ class StructureQSARToolkit(Toolkit):
         if STRUCTURE_ID_COLUMN not in feature_df.columns:
             raise StructureQSARError("Feature table is missing the structure_id column.")
         valid_ids = [str(value) for value in feature_df[STRUCTURE_ID_COLUMN].tolist()]
-        feature_columns = [
-            column for column in feature_df.columns if column != STRUCTURE_ID_COLUMN
-        ]
+        feature_columns = [column for column in feature_df.columns if column != STRUCTURE_ID_COLUMN]
 
         # Attach the source sequence next to the id for provenance, then persist.
         inference_df = feature_df.copy()

@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from .qsar_training_policy import resolve_seed_policy, resolve_validation_protocol
 
-
 DEFAULT_SPLIT_SIZES = [0.8, 0.1, 0.1]
 DEFAULT_SELECTION_METRIC = "rmse"
 
@@ -62,8 +61,7 @@ def _coerce_split_family(raw: Any) -> str:
     family = str(raw or "random").strip().lower()
     if family not in SPLIT_FAMILY_TO_BACKEND_TYPE:
         raise ValueError(
-            "Unsupported split_family. Expected one of "
-            f"{sorted(SPLIT_FAMILY_TO_BACKEND_TYPE)}."
+            "Unsupported split_family. Expected one of " f"{sorted(SPLIT_FAMILY_TO_BACKEND_TYPE)}."
         )
     if family in {"cluster_kmeans", "kmeans"}:
         return "cluster"
@@ -105,7 +103,9 @@ def _split_sizes_from_ratios(config: Mapping[str, Any]) -> Optional[List[float]]
 def _coerce_strategy_split_sizes(strategy: Mapping[str, Any], family: str) -> List[float]:
     aliases = [f"{family}_split", f"{family}_holdout"]
     if family == "cluster":
-        aliases.extend(["kmeans_split", "kmeans_holdout", "cluster_kmeans_split", "cluster_kmeans_holdout"])
+        aliases.extend(
+            ["kmeans_split", "kmeans_holdout", "cluster_kmeans_split", "cluster_kmeans_holdout"]
+        )
     for alias in aliases:
         split_config = strategy.get(alias)
         if isinstance(split_config, Mapping):
@@ -136,7 +136,9 @@ def _seed_policy_for_custom_strategy(
     base_seed: Optional[int],
 ) -> Dict[str, Any]:
     # Reuse the robust policy when we need many generated seeds, then relabel runs below.
-    protocol = "robust_qsar" if run_count > 2 else "standard_qsar" if run_count == 2 else "fast_local"
+    protocol = (
+        "robust_qsar" if run_count > 2 else "standard_qsar" if run_count == 2 else "fast_local"
+    )
     policy = resolve_seed_policy(
         protocol=protocol,
         mode=seed_policy_mode,
@@ -213,8 +215,12 @@ def resolve_validation_strategy(
             base_seed=base_seed,
         )
 
-    strategy_type = str(strategy.get("type") or strategy.get("strategy") or "holdout").strip().lower()
-    selection_metric = str(strategy.get("selection_metric") or DEFAULT_SELECTION_METRIC).strip().lower()
+    strategy_type = (
+        str(strategy.get("type") or strategy.get("strategy") or "holdout").strip().lower()
+    )
+    selection_metric = (
+        str(strategy.get("selection_metric") or DEFAULT_SELECTION_METRIC).strip().lower()
+    )
 
     if strategy_type == "holdout":
         family = _infer_split_family(strategy)
@@ -248,7 +254,9 @@ def resolve_validation_strategy(
 
     if strategy_type == "repeated_holdout":
         family = _infer_split_family(strategy)
-        n_repeats = _coerce_positive_int(strategy.get("n_repeats"), default=3, name="n_repeats", minimum=2)
+        n_repeats = _coerce_positive_int(
+            strategy.get("n_repeats"), default=3, name="n_repeats", minimum=2
+        )
         split_sizes = _coerce_strategy_split_sizes(strategy, family)
         seed_payload = _seed_policy_for_custom_strategy(
             strategy_name=f"repeated_{family}_holdout",
@@ -287,6 +295,5 @@ def resolve_validation_strategy(
         )
 
     raise ValueError(
-        "Unsupported validation_strategy.type. Expected one of "
-        "holdout, repeated_holdout."
+        "Unsupported validation_strategy.type. Expected one of " "holdout, repeated_holdout."
     )

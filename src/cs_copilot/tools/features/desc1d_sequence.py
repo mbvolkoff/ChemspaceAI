@@ -158,7 +158,9 @@ def standardize_sequence_dataframe(
     )
     out = out.copy()
     out["sequence_id"] = out["sequence_id"].astype(str)
-    out["sequence"] = out["sequence"].map(lambda value: normalize_sequence(value, remove_gaps=remove_gaps))
+    out["sequence"] = out["sequence"].map(
+        lambda value: normalize_sequence(value, remove_gaps=remove_gaps)
+    )
     if max_sequences is not None:
         out = out.head(int(max_sequences)).copy()
     return out.reset_index(drop=True)

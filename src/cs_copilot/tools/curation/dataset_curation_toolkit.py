@@ -85,13 +85,18 @@ def _count_stereo_markers_removed(original: pd.Series, standardized: pd.Series) 
     return count
 
 
-_UNIT_COLUMN_PATTERN = re.compile(r"(?:^|_)(unit|units|uom|measurement_unit|conc_unit)(?:$|_)", re.I)
+_UNIT_COLUMN_PATTERN = re.compile(
+    r"(?:^|_)(unit|units|uom|measurement_unit|conc_unit)(?:$|_)", re.I
+)
 _ASSAY_CONTEXT_PATTERNS = {
     "assay_columns": re.compile(r"(assay|protocol|experiment|screen)", re.I),
     "ph_columns": re.compile(r"(^|_)(ph|p_h)(_|$)", re.I),
     "temperature_columns": re.compile(r"(temp|temperature)", re.I),
     "replicate_columns": re.compile(r"(replicate|replicates|repeat|n_repl|nrep)", re.I),
-    "fit_quality_columns": re.compile(r"(fit_quality|fitscore|fit_score|curve_quality|r2_fit|hill_fit|dose_response_quality)", re.I),
+    "fit_quality_columns": re.compile(
+        r"(fit_quality|fitscore|fit_score|curve_quality|r2_fit|hill_fit|dose_response_quality)",
+        re.I,
+    ),
     "cytotoxicity_columns": re.compile(r"(cytotox|cytotoxicity|cell_viability|viability)", re.I),
     "interference_columns": re.compile(r"(interference|artifact|fluorescence|quench|signal)", re.I),
     "time_columns": re.compile(r"(time|incubation)", re.I),
@@ -246,10 +251,67 @@ def _detect_measurement_context(df: pd.DataFrame) -> Dict[str, Any]:
 
 
 _METAL_ATOMIC_NUMBERS = {
-    3, 4, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-    31, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 55, 56,
-    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
-    74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
+    3,
+    4,
+    11,
+    12,
+    13,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
 }
 
 
@@ -597,9 +659,7 @@ class DatasetCurationToolkit(Toolkit):
             backend_result.get("fallback_used")
         )
         if backend_result.get("fallback_reason"):
-            curation_policy["curation_backend_fallback_reason"] = backend_result[
-                "fallback_reason"
-            ]
+            curation_policy["curation_backend_fallback_reason"] = backend_result["fallback_reason"]
         standardization_map = backend_result["standardization_map"].copy()
         standardization_map = standardization_map.set_index("row_index", drop=False)
         working["raw_smiles"] = standardization_map.reindex(working.index)["raw_smiles"].values
@@ -622,20 +682,22 @@ class DatasetCurationToolkit(Toolkit):
         working["curation_backend_status"] = standardization_map.reindex(working.index)[
             "curation_backend_status"
         ].values
-        working["checker_issues"] = standardization_map.reindex(working.index)["checker_issues"].values
+        working["checker_issues"] = standardization_map.reindex(working.index)[
+            "checker_issues"
+        ].values
         working["checker_max_penalty"] = standardization_map.reindex(working.index)[
             "checker_max_penalty"
         ].values
         working["parent_structure_changed"] = standardization_map.reindex(working.index)[
             "parent_structure_changed"
         ].values
-        working["stereochemistry_removed_for_identity"] = standardization_map.reindex(working.index)[
-            "stereochemistry_removed_for_identity"
-        ].values
+        working["stereochemistry_removed_for_identity"] = standardization_map.reindex(
+            working.index
+        )["stereochemistry_removed_for_identity"].values
         working["smiles"] = working["standardized_smiles"]
-        checker_warning_mask = pd.to_numeric(
-            working["checker_max_penalty"], errors="coerce"
-        ).fillna(0) > 0
+        checker_warning_mask = (
+            pd.to_numeric(working["checker_max_penalty"], errors="coerce").fillna(0) > 0
+        )
         invalid_or_rejected_mask = working["smiles"].isna()
         invalid_before_drop = int(invalid_or_rejected_mask.sum())
         stereochemistry_markers_removed = _count_stereo_markers_removed(
@@ -671,7 +733,9 @@ class DatasetCurationToolkit(Toolkit):
             raw_missing = int(working[column].isna().sum())
             coerced_missing = int(numeric.isna().sum())
             non_numeric_target_removed += max(coerced_missing - raw_missing, 0)
-            infinite_mask = numeric.apply(lambda v: isinstance(v, (int, float)) and not math.isfinite(v))
+            infinite_mask = numeric.apply(
+                lambda v: isinstance(v, (int, float)) and not math.isfinite(v)
+            )
             infinite_target_removed += int(infinite_mask.sum())
             numeric = numeric.mask(infinite_mask, other=pd.NA)
             missing_target_removed += int(numeric.isna().sum())
@@ -723,9 +787,7 @@ class DatasetCurationToolkit(Toolkit):
                             {
                                 target: [
                                     float(value)
-                                    for value in pd.to_numeric(
-                                        group[target], errors="coerce"
-                                    )
+                                    for value in pd.to_numeric(group[target], errors="coerce")
                                     .dropna()
                                     .tolist()
                                 ]
@@ -742,7 +804,9 @@ class DatasetCurationToolkit(Toolkit):
                     for key, group in working.groupby(duplicate_identity_column, dropna=False)
                     if len(group) > 1
                 ]
-                working = working.drop_duplicates(subset=[duplicate_identity_column], keep="first").copy()
+                working = working.drop_duplicates(
+                    subset=[duplicate_identity_column], keep="first"
+                ).copy()
                 actions.append("remove duplicate QSAR identities")
         else:
             actions.append("check duplicate QSAR identities")
@@ -794,7 +858,10 @@ class DatasetCurationToolkit(Toolkit):
             "constant_target_columns": list(constant_target_columns),
             "target_ready_for_qsar": not bool(
                 blocking_issues
-                or (task_type == "regression" and len(constant_target_columns) == len(curated_targets))
+                or (
+                    task_type == "regression"
+                    and len(constant_target_columns) == len(curated_targets)
+                )
             ),
         }
         target_data_quality.update(unit_quality)
@@ -806,9 +873,7 @@ class DatasetCurationToolkit(Toolkit):
                 "Conflicting target units detected in the dataset; unit harmonization is required before QSAR training."
             )
         elif unit_quality.get("target_unit_detected"):
-            actions.append(
-                f"detect target unit context: {unit_quality['target_unit_detected']}"
-            )
+            actions.append(f"detect target unit context: {unit_quality['target_unit_detected']}")
         if measurement_context.get("experimental_context_columns_detected"):
             actions.append("detect experimental context columns")
 
@@ -819,7 +884,9 @@ class DatasetCurationToolkit(Toolkit):
                 "Requested ChEMBL curation backend fell back to legacy RDKit backend: "
                 + str(backend_result.get("fallback_reason"))
             )
-        parent_changed_count = int(standardization_map["parent_structure_changed"].fillna(False).sum())
+        parent_changed_count = int(
+            standardization_map["parent_structure_changed"].fillna(False).sum()
+        )
         if parent_changed_count:
             warnings.append(
                 f"{parent_changed_count} structures changed during parent/salt standardization."
@@ -827,17 +894,14 @@ class DatasetCurationToolkit(Toolkit):
         checker_warning_count = int(checker_warning_mask.sum())
         if checker_warning_count:
             max_checker_penalty = int(
-                pd.to_numeric(working["checker_max_penalty"], errors="coerce")
-                .fillna(0)
-                .max()
+                pd.to_numeric(working["checker_max_penalty"], errors="coerce").fillna(0).max()
             )
             warnings.append(
                 f"ChEMBL checker flagged {checker_warning_count} standardized parent structures; max penalty={max_checker_penalty}. Rows were retained because checker policy is warn_only."
             )
         row_fallback_count = int(
             (
-                standardization_map["curation_backend_status"]
-                == "chembl_row_fallback_legacy_rdkit"
+                standardization_map["curation_backend_status"] == "chembl_row_fallback_legacy_rdkit"
             ).sum()
         )
         if row_fallback_count:
@@ -854,9 +918,13 @@ class DatasetCurationToolkit(Toolkit):
         if inorganic_rows_removed:
             warnings.append(f"{inorganic_rows_removed} inorganic structures were removed.")
         if organometallic_rows_removed:
-            warnings.append(f"{organometallic_rows_removed} organometallic structures were removed.")
+            warnings.append(
+                f"{organometallic_rows_removed} organometallic structures were removed."
+            )
         if mixture_rows_removed:
-            warnings.append(f"{mixture_rows_removed} multi-component organic mixtures were removed.")
+            warnings.append(
+                f"{mixture_rows_removed} multi-component organic mixtures were removed."
+            )
         if salt_or_counterion_rows_processed:
             warnings.append(
                 f"{salt_or_counterion_rows_processed} rows were processed as salt/counterion cases via fragment-parent standardization."
@@ -978,9 +1046,9 @@ class DatasetCurationToolkit(Toolkit):
             "checker_policy": curation_policy.get("checker_policy"),
             "checker_flagged_rows": checker_warning_count,
             "checker_rejected_rows": 0,
-            "backend_status_counts": standardization_map[
-                "curation_backend_status"
-            ].value_counts(dropna=False).to_dict(),
+            "backend_status_counts": standardization_map["curation_backend_status"]
+            .value_counts(dropna=False)
+            .to_dict(),
             "chembl_row_fallback_legacy_rdkit_rows": row_fallback_count,
             "removed_reason_counts": removed_reason_counts,
             "parent_structure_changed_rows": parent_changed_count,
@@ -1162,17 +1230,15 @@ class DatasetCurationToolkit(Toolkit):
         curated_dataset_path = curation_result.get("curated_dataset_path")
         if curated_dataset_path:
             curated_path = Path(curated_dataset_path).expanduser()
-            manifest_ref = (curation_result.get("curation_artifacts") or {}).get(
-                "manifest_json"
-            )
+            manifest_ref = (curation_result.get("curation_artifacts") or {}).get("manifest_json")
             if manifest_ref:
                 manifest_path = Path(manifest_ref).expanduser()
                 if manifest_path.exists():
                     try:
                         manifest = json.loads(manifest_path.read_text())
-                        manifest.setdefault("files", {}).setdefault(
-                            "curation_report_json", {}
-                        )["path"] = str(destination)
+                        manifest.setdefault("files", {}).setdefault("curation_report_json", {})[
+                            "path"
+                        ] = str(destination)
                         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
                     except Exception:
                         pass
@@ -1182,9 +1248,7 @@ class DatasetCurationToolkit(Toolkit):
                 if path
             ]
             bundle_path = (
-                Path(".files")
-                / "qsar_curation"
-                / f"{dataset_id}_curation_bundle.zip"
+                Path(".files") / "qsar_curation" / f"{dataset_id}_curation_bundle.zip"
             ).resolve()
             bundle = _bundle_files(bundle_path, [curated_path, destination, *artifact_files])
             payload["bundle_file_ref"] = str(bundle)
@@ -1195,7 +1259,5 @@ class DatasetCurationToolkit(Toolkit):
                 state["last_result"]["report_path"] = str(destination)
                 if payload.get("bundle_file_ref"):
                     state["last_result"]["bundle_file_ref"] = payload["bundle_file_ref"]
-                    state["last_result"]["bundle_download_tag"] = payload[
-                        "bundle_download_tag"
-                    ]
+                    state["last_result"]["bundle_download_tag"] = payload["bundle_download_tag"]
         return payload

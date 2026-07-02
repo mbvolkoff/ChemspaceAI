@@ -51,7 +51,9 @@ def test_run_training_worker_reads_result_json(tmp_path, monkeypatch):
 
     class FakeProcess:
         def __init__(self, *args, **kwargs):
-            marker_path.write_text(json.dumps({"progress_message": "TabICL training progress: run 1/2 - random"}))
+            marker_path.write_text(
+                json.dumps({"progress_message": "TabICL training progress: run 1/2 - random"})
+            )
             result_path.write_text(json.dumps(expected))
 
         def poll(self):
@@ -123,8 +125,18 @@ def test_train_tabicl_model_syncs_training_runs_from_worker_result(tmp_path, mon
                 "mode": "user_provided_or_replay",
                 "model_seed": 42,
                 "split_runs": [
-                    {"label": "random_seed_42", "seed": 42, "backend_split_type": "random", "primary": True},
-                    {"label": "scaffold", "seed": 43, "backend_split_type": "scaffold_balanced", "primary": False},
+                    {
+                        "label": "random_seed_42",
+                        "seed": 42,
+                        "backend_split_type": "random",
+                        "primary": True,
+                    },
+                    {
+                        "label": "scaffold",
+                        "seed": 43,
+                        "backend_split_type": "scaffold_balanced",
+                        "primary": False,
+                    },
                 ],
             },
             "split_runs": [

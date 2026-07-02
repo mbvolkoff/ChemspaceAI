@@ -121,7 +121,9 @@ def resolve_seed_policy(
     if seed_policy and seed_policy.get("split_runs"):
         replay = dict(seed_policy)
         replay.setdefault("mode", "user_provided_or_replay")
-        replay.setdefault("shared_across_candidates", replay.get("mode") == "generated_per_benchmark_campaign")
+        replay.setdefault(
+            "shared_across_candidates", replay.get("mode") == "generated_per_benchmark_campaign"
+        )
         replay.setdefault(
             "reproducibility_note",
             "Seeds were supplied from an existing policy and preserved for replay.",
@@ -179,9 +181,11 @@ def resolve_seed_policy(
         "reproducibility_note": (
             "Seeds were generated once for this benchmark campaign and shared across all candidates."
             if resolved_mode == "generated_per_benchmark_campaign"
-            else "Seeds were generated for this run and persisted for replay."
-            if resolved_mode == "generated_per_run"
-            else "Seeds were supplied by the user or replayed from persisted artifacts."
+            else (
+                "Seeds were generated for this run and persisted for replay."
+                if resolved_mode == "generated_per_run"
+                else "Seeds were supplied by the user or replayed from persisted artifacts."
+            )
         ),
     }
     if resolved_mode == "generated_per_benchmark_campaign":
@@ -357,9 +361,7 @@ def describe_compute_environment() -> Dict[str, Any]:
         "memory_source": (
             "cgroup_limit"
             if memory_limit_bytes
-            else "physical_host"
-            if physical_memory_bytes
-            else None
+            else "physical_host" if physical_memory_bytes else None
         ),
         "gpu_available": gpu_available,
         "gpu_count": gpu_count,
@@ -547,7 +549,7 @@ def aggregate_split_families(split_results: List[Dict[str, Any]]) -> Dict[str, A
     families: Dict[str, List[Dict[str, Any]]] = {}
     for item in split_results:
         family = item.get("strategy_family") or item.get("strategy")
-        metrics = ((item.get("metrics") or {}).get("test") or {})
+        metrics = (item.get("metrics") or {}).get("test") or {}
         if not family or not metrics:
             continue
         families.setdefault(family, []).append(item)
@@ -563,7 +565,7 @@ def aggregate_split_families(split_results: List[Dict[str, Any]]) -> Dict[str, A
             "test_n_values": [],
         }
         for item in items:
-            metrics = ((item.get("metrics") or {}).get("test") or {})
+            metrics = (item.get("metrics") or {}).get("test") or {}
             entry["runs"].append(
                 {"label": item.get("strategy_label"), "seed": item.get("seed"), "metrics": metrics}
             )
@@ -655,9 +657,13 @@ def assess_protocol_results(split_results: List[Dict[str, Any]]) -> Dict[str, An
         delta_r2 = deltas.get("r2")
         delta_rmse = deltas.get("rmse")
         if delta_r2 is not None and delta_r2 < QSAR_ROBUSTNESS_DELTA_R2_MIN:
-            warning_reasons.append(f"{strategy_name} split lowers R² by {abs(delta_r2):.3f} vs random")
+            warning_reasons.append(
+                f"{strategy_name} split lowers R² by {abs(delta_r2):.3f} vs random"
+            )
         if delta_rmse is not None and delta_rmse > QSAR_ROBUSTNESS_DELTA_RMSE_MAX:
-            warning_reasons.append(f"{strategy_name} split increases RMSE by {delta_rmse:.3f} vs random")
+            warning_reasons.append(
+                f"{strategy_name} split increases RMSE by {delta_rmse:.3f} vs random"
+            )
 
     if warning_reasons:
         assessment["robustness_warning"] = (
@@ -667,7 +673,9 @@ def assess_protocol_results(split_results: List[Dict[str, Any]]) -> Dict[str, An
         )
 
     governance = assessment["governance"]
-    hardest_result = aggregated.get(assessment["hardest_split"]) if assessment["hardest_split"] else None
+    hardest_result = (
+        aggregated.get(assessment["hardest_split"]) if assessment["hardest_split"] else None
+    )
     hardest_metrics = {
         "r2": (hardest_result or {}).get("r2_mean"),
         "rmse": (hardest_result or {}).get("rmse_mean"),
@@ -705,11 +713,19 @@ def assess_protocol_results(split_results: List[Dict[str, Any]]) -> Dict[str, An
 
     random_stability_pass = True
     random_r2_std = random_family.get("r2_std")
-    if random_family.get("num_runs", 0) > 1 and random_r2_std is not None and random_r2_std > QSAR_RANDOM_STABILITY_R2_STD_MAX:
+    if (
+        random_family.get("num_runs", 0) > 1
+        and random_r2_std is not None
+        and random_r2_std > QSAR_RANDOM_STABILITY_R2_STD_MAX
+    ):
         random_stability_pass = False
     governance["passes_random_stability_gate"] = random_stability_pass
     if random_family.get("num_runs", 0) > 1:
-        summary.append("Random Stability Gate: PASS" if random_stability_pass else "Random Stability Gate: FAIL")
+        summary.append(
+            "Random Stability Gate: PASS"
+            if random_stability_pass
+            else "Random Stability Gate: FAIL"
+        )
 
     protocol_name = None
     for item in split_results:
@@ -756,7 +772,9 @@ def assess_protocol_results(split_results: List[Dict[str, Any]]) -> Dict[str, An
     elif not hardest_pass or not robustness_pass:
         governance["recommended_status"] = "workflow_demo"
     elif protocol_name == "robust_qsar":
-        governance["recommended_status"] = "robust_validated" if random_stability_pass else "workflow_demo"
+        governance["recommended_status"] = (
+            "robust_validated" if random_stability_pass else "workflow_demo"
+        )
     elif protocol_name in {"standard_qsar", "challenging_qsar"}:
         governance["recommended_status"] = "validated"
     else:

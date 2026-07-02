@@ -4,4 +4,3 @@
 from .qsar_reporting_toolkit import QSARReportingToolkit
 
 __all__ = ["QSARReportingToolkit"]
-

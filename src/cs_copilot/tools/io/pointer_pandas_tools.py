@@ -35,6 +35,7 @@ def _ensure_parent_dir(path: object) -> None:
         return
     Path(path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
+
 _OPERATION_ALIASES = {
     "summary": "describe",
     "stats": "describe",

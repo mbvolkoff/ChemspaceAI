@@ -17,7 +17,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-
 PLOT_DPI = 300
 
 
@@ -71,8 +70,20 @@ def _plot_target_distribution(values: pd.Series, output_path: Path) -> None:
     ax.hist(values, bins=30, color="#224f75", edgecolor="white", alpha=0.9)
     mean_value = float(values.mean())
     median_value = float(values.median())
-    ax.axvline(mean_value, color="#258d9a", linestyle="--", linewidth=1.5, label=f"Moyenne = {mean_value:.2f}")
-    ax.axvline(median_value, color="#d98b36", linestyle="-.", linewidth=1.5, label=f"Mediane = {median_value:.2f}")
+    ax.axvline(
+        mean_value,
+        color="#258d9a",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Moyenne = {mean_value:.2f}",
+    )
+    ax.axvline(
+        median_value,
+        color="#d98b36",
+        linestyle="-.",
+        linewidth=1.5,
+        label=f"Mediane = {median_value:.2f}",
+    )
     ax.set_title("Distribution de la cible apres curation")
     ax.set_xlabel("Valeur cible Y (unitless_log_scale)")
     ax.set_ylabel("Nombre de composes")
@@ -196,8 +207,14 @@ def _plot_parity(
         linewidth=1.2,
         label="Droite ideale y = x",
     )
-    within_1x = float((frame["residual"].abs() <= band_value).mean() * 100.0) if band_value > 0 else 0.0
-    within_2x = float((frame["residual"].abs() <= (2.0 * band_value)).mean() * 100.0) if band_value > 0 else 0.0
+    within_1x = (
+        float((frame["residual"].abs() <= band_value).mean() * 100.0) if band_value > 0 else 0.0
+    )
+    within_2x = (
+        float((frame["residual"].abs() <= (2.0 * band_value)).mean() * 100.0)
+        if band_value > 0
+        else 0.0
+    )
     ax.set_title(f"Observed vs Predicted ({label}, bandes {band_label})")
     ax.set_xlabel("Valeur observee Y")
     ax.set_ylabel("Valeur predite Y")
@@ -209,7 +226,13 @@ def _plot_parity(
         ax.text(
             0.02,
             0.98,
-            "\n".join(metrics_text + [f"{within_1x:.1f}% dans 1x {band_label}", f"{within_2x:.1f}% dans 2x {band_label}"]),
+            "\n".join(
+                metrics_text
+                + [
+                    f"{within_1x:.1f}% dans 1x {band_label}",
+                    f"{within_2x:.1f}% dans 2x {band_label}",
+                ]
+            ),
             transform=ax.transAxes,
             va="top",
             ha="left",
@@ -360,9 +383,11 @@ def build_qsar_training_plots(
 
     for item in split_results:
         strategy_label = _normalize_strategy_label(item)
-        if strategy_label not in {"random", "scaffold", "cluster_kmeans"} and not strategy_label.startswith(
-            "random_seed_"
-        ):
+        if strategy_label not in {
+            "random",
+            "scaffold",
+            "cluster_kmeans",
+        } and not strategy_label.startswith("random_seed_"):
             continue
         predictions_path = Path(item.get("test_predictions_path") or "")
         splits_path = Path(item.get("splits_path") or "")

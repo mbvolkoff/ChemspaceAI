@@ -138,7 +138,9 @@ def prepare_isidaseq_input(
     )
     seq_df["sequence_length"] = seq_df["sequence"].str.len()
     seq_df["sequence_sha1"] = seq_df["sequence"].map(sequence_sha1)
-    seq_df["valid_sequence"] = seq_df["sequence"].map(lambda seq: bool(seq and AA_PATTERN.fullmatch(seq)))
+    seq_df["valid_sequence"] = seq_df["sequence"].map(
+        lambda seq: bool(seq and AA_PATTERN.fullmatch(seq))
+    )
     invalid = seq_df.loc[~seq_df["valid_sequence"], ["sequence_id", "sequence"]]
     if not invalid.empty:
         raise ValueError(f"Invalid sequences:\n{invalid.to_string(index=False)}")
@@ -210,8 +212,10 @@ def parse_isidaseq_csv(
             text = text.split(":", 1)[1]
         return float(text)
 
-    matrix = matrix.map(parse_value) if hasattr(matrix, "map") else matrix.apply(
-        lambda column: column.map(parse_value)
+    matrix = (
+        matrix.map(parse_value)
+        if hasattr(matrix, "map")
+        else matrix.apply(lambda column: column.map(parse_value))
     )
     matrix.columns = [f"{feature_prefix}__{feature}" for feature in features]
     matrix.insert(0, "sequence_id", sequence_ids)
@@ -317,7 +321,9 @@ def build_isidaseq_features(
         sequence_col = block["sequence_col"]
         input_seq = input_dir / f"{name}.seq"
         write_seq_file(metadata[["sequence_id", sequence_col]], sequence_col, input_seq)
-        run_kwargs = {key: value for key, value in block.items() if key not in {"scope", "sequence_col"}}
+        run_kwargs = {
+            key: value for key, value in block.items() if key not in {"scope", "sequence_col"}
+        }
         feature_table = run_isidaseq(
             isidaseq_module,
             input_seq,
@@ -356,7 +362,9 @@ def build_isidaseq_features(
     if feature_cols and matrix[feature_cols].isna().any().any():
         raise ValueError("ISIDASeq feature matrix contains NaN feature values")
 
-    matrix_path = Path(output_csv) if output_csv is not None else output_dir / "desc1d_isidaseq_features.csv"
+    matrix_path = (
+        Path(output_csv) if output_csv is not None else output_dir / "desc1d_isidaseq_features.csv"
+    )
     manifest_path = output_dir / "feature_manifest.csv"
     metadata_path = output_dir / "metadata.csv"
     summary_path = output_dir / "featurization_summary.csv"
@@ -378,7 +386,9 @@ def build_isidaseq_features(
     }
 
 
-def _build_isidaseq_matrix(metadata: pd.DataFrame, feature_tables: list[pd.DataFrame]) -> pd.DataFrame:
+def _build_isidaseq_matrix(
+    metadata: pd.DataFrame, feature_tables: list[pd.DataFrame]
+) -> pd.DataFrame:
     meta_columns = [
         "sequence_id",
         "sequence_length",

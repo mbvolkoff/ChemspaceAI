@@ -14,7 +14,9 @@ from cs_copilot.tools.features.vhh_sequence import make_basic_feature_table
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate basic VHH sequence features.")
     parser.add_argument("--input-csv", default="data/vhh/input/vhh_test.csv")
-    parser.add_argument("--output-csv", default="data/vhh/features/basic/vhh_basic_sequence_features.csv")
+    parser.add_argument(
+        "--output-csv", default="data/vhh/features/basic/vhh_basic_sequence_features.csv"
+    )
     parser.add_argument("--id-column", default=None)
     parser.add_argument("--sequence-column", default=None)
     parser.add_argument("--max-sequences", type=int, default=None)

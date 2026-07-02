@@ -19,6 +19,7 @@ from cs_copilot.tools import AutoencoderToolkit
 # Set up logging
 logger = logging.getLogger(__name__)
 
+
 def test_autoencoder_toolkit():
     """Test the AutoencoderToolkit directly."""
     print("=" * 80)
@@ -40,7 +41,7 @@ def test_autoencoder_toolkit():
         # Test SMILES encoding
         test_smiles = [
             "CC(=O)Oc1ccccc1C(=O)O",  # Aspirin
-            "CC(=O)Nc1ccc(O)cc1",      # Paracetamol
+            "CC(=O)Nc1ccc(O)cc1",  # Paracetamol
             "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",  # Caffeine
         ]
 
@@ -69,7 +70,7 @@ def test_autoencoder_toolkit():
         # Test interpolation
         print(f"\nInterpolating between molecules...")
         smiles1 = "CC(=O)Oc1ccccc1C(=O)O"  # Aspirin
-        smiles2 = "CC(=O)Nc1ccc(O)cc1"      # Paracetamol
+        smiles2 = "CC(=O)Nc1ccc(O)cc1"  # Paracetamol
         interpolated = toolkit.interpolate_molecules(smiles1, smiles2, n_steps=5)
         print(f"Interpolation from {smiles1} to {smiles2}:")
         for i, interp in enumerate(interpolated):
@@ -112,8 +113,12 @@ def test_autoencoder_agent():
         # Test agent capabilities
         print(f"\nAgent capabilities:")
         print(f"- Can encode SMILES: {'encode_smiles' in [tool.name for tool in agent.tools]}")
-        print(f"- Can sample molecules: {'sample_molecules' in [tool.name for tool in agent.tools]}")
-        print(f"- Can interpolate: {'interpolate_molecules' in [tool.name for tool in agent.tools]}")
+        print(
+            f"- Can sample molecules: {'sample_molecules' in [tool.name for tool in agent.tools]}"
+        )
+        print(
+            f"- Can interpolate: {'interpolate_molecules' in [tool.name for tool in agent.tools]}"
+        )
         print(f"- Can reconstruct: {'reconstruct_smiles' in [tool.name for tool in agent.tools]}")
 
         print("\n✓ Agent test passed!")
