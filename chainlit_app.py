@@ -269,6 +269,9 @@ async def on_chat_start():
         # Update S3 prefix to match Chainlit session
         S3.prefix = f"sessions/{thread_id}"
         logger.info(f"Set S3 session prefix to: {S3.prefix}")
+        # This chat's RAG corpus: uploads and DOI-ingested papers land here, and
+        # the Research agent / QSARIA report search it by default.
+        cl.user_session.set("research_namespace", _session_corpus_namespace(thread_id))
 
     # Initialize session routing state for this chat thread.
     cl.user_session.set("agents_by_mode", {})
@@ -300,6 +303,7 @@ async def on_chat_resume(thread: ThreadDict):
         # Update S3 prefix to match Chainlit session
         S3.prefix = f"sessions/{thread_id}"
         logger.info(f"Resumed S3 session prefix: {S3.prefix}")
+        cl.user_session.set("research_namespace", _session_corpus_namespace(thread_id))
 
     # Restore or initialize per-mode routing state without forcing a single team.
     if not cl.user_session.get("session_initialized"):

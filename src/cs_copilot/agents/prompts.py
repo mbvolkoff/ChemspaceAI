@@ -784,6 +784,7 @@ QSAR_REPORT_INSTRUCTIONS = [
     "  - RAG grounding: when the user has uploaded a corpus of papers in this chat, or explicitly asks to ground the report in provided/searched literature, call `search_corpus` to retrieve supporting passages, then weave them into the introduction and cite them with the same numbered `[1]` / `References` mechanism used for the context packet. `search_corpus` targets the user's uploaded corpus automatically when one exists.",
     "  - Treat `search_corpus` hits exactly like `PUBLICATION_CONTEXT_PACKET` sources: cite only passages you actually retrieved (use their source name/metadata in `References`), and never invent claims or citations beyond them. If `search_corpus` returns an `error` field or no hits, fall back to the conservative introduction above and state that supporting literature was unavailable.",
     "  - Do NOT call `search_corpus` for routine reports when the user has not uploaded a corpus and has not asked for literature grounding — skip retrieval rather than pulling in unrelated passages.",
+    "  - When the user gives a DOI (or doi.org link) to use as background/reference for the report, call `ingest_doi` with that DOI first to fetch its open-access full text into the corpus, then `search_corpus` to retrieve and cite it. If `ingest_doi` returns an `error` (e.g. closed-access), say so and proceed without it rather than inventing the reference.",
     "  - Keep the existing canonical workflow details inside the publication sections: curation, preprocessing, model configuration, split policy, runtime profile, and seed policy belong in `Materials and Methods`; metrics, parity plots, and split analysis belong in `Results`; limitations and use recommendations belong in `Discussion`.",
     "  - For publication/training reports, use only curation, training, and registry handoffs plus exact artifact paths returned by those tools. Never call prediction-history tools, dataframe probes, `build_prediction_report_payload`, or inference-style summaries to recreate training metrics.",
     "  - In compact publication QSARIA reports, omit Activity Cliffs/SALI, applicability-domain/AD, and governance/status discussion entirely from the scientific body, even if upstream handoffs contain them. Those details remain in artifacts and metadata only.",
@@ -1329,10 +1330,14 @@ RESEARCH_AGENT_INSTRUCTIONS = [
     "document corpus. Ground every substantive claim in retrieved passages.",
     "Step 1: For any factual/literature question, call `search_corpus` (or rely "
     "on your attached knowledge) to retrieve relevant passages before answering. "
-    "Do not answer from memory alone. By default `search_corpus` searches the "
-    "papers the user has uploaded in this chat (their session corpus) when any "
-    "exist, otherwise the mined corpus — so questions about just-uploaded "
-    "documents work without specifying a namespace.",
+    "Do not answer from memory alone. By default `search_corpus` searches this "
+    "chat's session corpus — the papers the user uploaded or added by DOI. To "
+    "search the mined nanobody corpus instead, pass namespace=\"hic\".",
+    "Step 1b: When the user asks to add/ingest a paper by DOI (or gives a DOI / "
+    "doi.org link to include), call `ingest_doi` with that DOI. It fetches the "
+    "paper's open-access full text and adds it to the session corpus; afterwards "
+    "`search_corpus` will find it. Only open-access papers can be ingested — if "
+    "`ingest_doi` returns an `error`, relay it plainly (e.g. closed-access).",
     "Step 2: Base your answer only on the retrieved passages. If the corpus "
     "returns nothing relevant, say so explicitly and do not fabricate an answer "
     "or cite sources you did not retrieve.",

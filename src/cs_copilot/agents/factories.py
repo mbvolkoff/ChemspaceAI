@@ -15,7 +15,11 @@ from typing import Any, Dict, List, Optional
 from agno.agent import Agent
 from agno.models.base import Model  # Agno v2 base class
 
-from cs_copilot.knowledge import KnowledgeRetrievalToolkit, default_knowledge_store
+from cs_copilot.knowledge import (
+    CorpusIngestionToolkit,
+    KnowledgeRetrievalToolkit,
+    default_knowledge_store,
+)
 from cs_copilot.tools import (
     ActivityCliffToolkit,
     AutoencoderToolkit,
@@ -464,7 +468,10 @@ class ResearchAgentFactory(BaseAgentFactory):
             is found, you say so rather than inventing an answer. You can also
             supplement other agents' reports with literature/context on request.
             """,
-            tools=[KnowledgeRetrievalToolkit(namespace=namespace)],
+            tools=[
+                KnowledgeRetrievalToolkit(namespace=namespace),
+                CorpusIngestionToolkit(),
+            ],
             instructions=RESEARCH_AGENT_INSTRUCTIONS,
             knowledge=knowledge,
             session_state={
@@ -1001,6 +1008,9 @@ class QSARReportFactory(BaseAgentFactory):
                 # Session-aware RAG retrieval: grounds publication introductions /
                 # References in the user's uploaded corpus (or the mined corpus).
                 KnowledgeRetrievalToolkit(),
+                # DOI ingestion: fetch a paper's OA full text and add it to the
+                # corpus so it can then be cited in the report.
+                CorpusIngestionToolkit(),
             ],
             instructions=QSAR_REPORT_INSTRUCTIONS,
             session_state={

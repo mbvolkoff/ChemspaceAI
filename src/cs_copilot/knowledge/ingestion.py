@@ -19,7 +19,7 @@ This module is UI-agnostic; the Chainlit upload handler is one caller.
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Dict, List, Optional, Union
 
 from .store import KnowledgeStore, default_knowledge_store
 
@@ -41,11 +41,20 @@ class DocumentIngestor:
     def __init__(self, store: KnowledgeStore) -> None:
         self._store = store
 
-    def ingest_path(self, path: Union[str, Path], *, name: Optional[str] = None) -> IngestionResult:
+    def ingest_path(
+        self,
+        path: Union[str, Path],
+        *,
+        name: Optional[str] = None,
+        source: str = "upload",
+        extra_metadata: Optional[Dict[str, str]] = None,
+    ) -> IngestionResult:
         """Extract, chunk, and embed one document into the corpus.
 
-        Raises nothing for empty documents (0 chunks); unsupported file types
-        propagate the extractor's ``ValueError`` to the caller.
+        ``source`` tags each chunk's provenance ("upload", "doi", …) and
+        ``extra_metadata`` merges extra fields (e.g. the DOI) into every chunk's
+        metadata. Raises nothing for empty documents (0 chunks); unsupported file
+        types propagate the extractor's ``ValueError`` to the caller.
         """
         # Imported here (not at module load) to keep this module importable even
         # when the optional `hic` extra providing pdfplumber is absent.
@@ -56,6 +65,7 @@ class DocumentIngestor:
         doc_name = name or path.name
         extracted = extract(path)
         chunks = chunk_text(extracted.combined_text())
+        extra = dict(extra_metadata or {})
         for i, chunk in enumerate(chunks):
             self._store.ingest(
                 chunk,
@@ -63,7 +73,8 @@ class DocumentIngestor:
                 metadata={
                     "document": doc_name,
                     "chunk_index": str(i),
-                    "source": "upload",
+                    "source": source,
+                    **extra,
                 },
             )
         return IngestionResult(document=doc_name, chunks=len(chunks))

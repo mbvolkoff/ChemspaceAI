@@ -19,6 +19,7 @@ See ``docs/architecture/rag-knowledge.md``.
 """
 
 from .ingestion import DocumentIngestor, IngestionResult, ingest_documents
+from .ingestion_toolkit import CorpusIngestionToolkit
 from .store import KnowledgeStore, default_knowledge_store
 from .toolkit import KnowledgeRetrievalToolkit
 
@@ -26,6 +27,7 @@ __all__ = [
     "KnowledgeStore",
     "default_knowledge_store",
     "KnowledgeRetrievalToolkit",
+    "CorpusIngestionToolkit",
     "DocumentIngestor",
     "IngestionResult",
     "ingest_documents",
