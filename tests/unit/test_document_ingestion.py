@@ -130,6 +130,24 @@ class TestLifecycle:
         assert _table_for("session:t1") == "session_t1_document_chunks"
         assert _table_for("session:t1") != _table_for("hic")
 
+    def test_hic_namespace_is_backward_compatible(self):
+        assert _table_for("hic") == "hic_document_chunks"
+
+    def test_long_session_namespace_stays_within_postgres_identifier_limit(self):
+        # A real Chainlit thread id is a 36-char UUID; the naive table name would
+        # overflow once PgVector derives idx_{table}_content_hash (63-char cap).
+        ns = "session:4a1bbba0-69a4-4a91-85f0-0cb59d636f32"
+        table = _table_for(ns)
+        assert len(table) <= 46
+        # The longest derived index name must fit Postgres's 63-char limit.
+        assert len(f"idx_{table}_content_hash") <= 63
+
+    def test_long_namespace_is_deterministic_and_isolated(self):
+        a = "session:4a1bbba0-69a4-4a91-85f0-0cb59d636f32"
+        b = "session:ffffffff-0000-1111-2222-333344445555"
+        assert _table_for(a) == _table_for(a)  # deterministic
+        assert _table_for(a) != _table_for(b)  # isolated per session
+
     def test_drop_is_best_effort_and_never_raises(self):
         # Unreachable DB: drop() must swallow the connection error, not raise.
         KnowledgeStore("session:t1", "postgresql+psycopg://u:p@127.0.0.1:1/none").drop()

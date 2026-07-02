@@ -16,6 +16,7 @@ API: the project is DeepSeek-first (no first-party embedding endpoint) and this
 avoids a second paid API key.
 """
 
+import hashlib
 import logging
 import re
 from typing import Any, Dict, List, Optional
@@ -24,6 +25,11 @@ logger = logging.getLogger(__name__)
 
 _SCHEMA = "ai"
 _DEFAULT_MAX_RESULTS = 10
+_TABLE_SUFFIX = "_document_chunks"
+# Postgres caps identifiers at 63 chars. Agno PgVector derives index names as
+# ``idx_{table}_content_hash`` (its longest), so the table name itself must leave
+# room for that: 63 - len("idx_") - len("_content_hash") = 46.
+_MAX_TABLE_NAME = 63 - len("idx_") - len("_content_hash")  # 46
 
 
 def _table_for(namespace: str) -> str:
@@ -31,10 +37,22 @@ def _table_for(namespace: str) -> str:
 
     ``"hic"`` resolves to ``hic_document_chunks`` — backward-compatible with the
     table the HIC mining pipeline already populates. Arbitrary namespaces
-    (e.g. ``"session:abc123"``) are sanitized to a safe identifier.
+    (e.g. ``"session:<uuid>"``) are sanitized; long ones are shortened with a
+    deterministic hash so the table name — and the index names PgVector derives
+    from it — stay within Postgres's 63-char identifier limit.
     """
-    slug = re.sub(r"[^a-z0-9]+", "_", (namespace or "default").strip().lower()).strip("_")
-    return f"{slug or 'default'}_document_chunks"
+    slug = (
+        re.sub(r"[^a-z0-9]+", "_", (namespace or "default").strip().lower()).strip("_") or "default"
+    )
+    table = f"{slug}{_TABLE_SUFFIX}"
+    if len(table) <= _MAX_TABLE_NAME:
+        return table
+    # Too long (e.g. session:<uuid>): keep a short readable tag from the leading
+    # token + a deterministic hash of the full namespace. Worst case:
+    # 16 (tag) + 1 + 12 (hash) + 16 (suffix) = 45 <= 46.
+    tag = slug.split("_", 1)[0][:16]
+    digest = hashlib.sha1(namespace.encode("utf-8")).hexdigest()[:12]
+    return f"{tag}_{digest}{_TABLE_SUFFIX}"
 
 
 def _doc_to_dict(doc: Any) -> Dict[str, Any]:
