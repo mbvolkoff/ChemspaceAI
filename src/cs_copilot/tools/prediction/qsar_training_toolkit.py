@@ -41,6 +41,7 @@ from .training_orchestration import (
     infer_precomputed_feature_columns,
     normalize_json_list_argument,
     resolve_dataset_id_column,
+    resolve_training_output_dir,
     write_training_summary,
 )
 
@@ -362,6 +363,7 @@ def _compact_training_tool_result(result: Dict[str, Any]) -> Dict[str, Any]:
         "campaign_duration_seconds",
         "feature_cache",
         "feature_cache_dir",
+        "structure_guardrails",
         "chemprop_training_input_csv",
         "chemprop_splits_file",
         "chemprop_input_manifest_path",
@@ -552,7 +554,7 @@ class QSARTrainingToolkit(Toolkit):
 
         total_started_at = time.monotonic()
         duration_steps: List[Dict[str, Any]] = []
-        output_path = Path(output_dir).expanduser().resolve()
+        output_path = resolve_training_output_dir(output_dir)
         features_dir = output_path / "features"
         features_dir.mkdir(parents=True, exist_ok=True)
         cache_root = (
@@ -991,7 +993,7 @@ class QSARTrainingToolkit(Toolkit):
         bundle_path = result.get("bundle_file_ref") or result.get("training_bundle")
         if bundle_path:
             resolved_output_dir = result.get("output_dir") or output_dir
-            bundle_inputs = [Path(str(resolved_output_dir)).expanduser().resolve()]
+            bundle_inputs = [resolve_training_output_dir(str(resolved_output_dir))]
             for key in ("candidate_train_csv", "train_csv"):
                 if result.get(key):
                     bundle_inputs.append(Path(str(result[key])))
@@ -1065,7 +1067,7 @@ class QSARTrainingToolkit(Toolkit):
         agent: Optional[Agent],
     ) -> Dict[str, Any]:
         campaign_started_at = time.monotonic()
-        campaign_root = Path(output_dir).expanduser().resolve()
+        campaign_root = resolve_training_output_dir(output_dir)
         campaign_root.mkdir(parents=True, exist_ok=True)
         feature_cache_dir = str(
             Path(extra_args.get("feature_cache_dir") or campaign_root / "feature_cache")
@@ -1237,6 +1239,13 @@ class QSARTrainingToolkit(Toolkit):
         requested_extra_args.setdefault("validation_protocol", validation_protocol)
 
         if normalized_backend == "chemprop":
+            if not _has_smiles_signal(train_csv, smiles_column):
+                raise ValueError(
+                    "Chemprop requires a column containing parseable SMILES. "
+                    f"Column '{smiles_column}' does not appear to contain SMILES. "
+                    "For sequence/protein descriptor tables, use backend_name='lightgbm' "
+                    "or backend_name='tabicl' with numeric precomputed feature columns."
+                )
             if requested_validation_strategy is not None:
                 requested_extra_args["validation_strategy"] = requested_validation_strategy
             result = self.chemprop_toolkit.train_model(
@@ -1260,26 +1269,27 @@ class QSARTrainingToolkit(Toolkit):
             result["candidate_train_csv"] = train_csv
         elif normalized_backend in {"lightgbm", "tabicl"}:
             structure_guardrails: Optional[Dict[str, Any]] = None
-            if not normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
+            has_smiles_signal_for_id = _has_smiles_signal(train_csv, smiles_column)
+            if not normalized_feature_columns and not has_smiles_signal_for_id:
                 normalized_feature_columns = infer_precomputed_feature_columns(
                     train_csv,
                     id_column=smiles_column,
                     target_columns=list(normalized_target_columns),
                     row_id_column=QSAR_ROW_ID_COLUMN,
                 )
-            if not normalized_feature_columns and not _has_smiles_signal(
-                train_csv, smiles_column
-            ):
+            if not normalized_feature_columns and not has_smiles_signal_for_id:
                 raise ValueError(
                     "No parseable SMILES were found and no precomputed feature_columns "
                     "could be inferred. For sequence/protein feature tables, pass explicit "
                     f"feature_columns and set smiles_column to the row id column "
                     f"(for example structure_id or SeqID)."
                 )
-            if normalized_feature_columns and not _has_smiles_signal(train_csv, smiles_column):
+            if normalized_feature_columns and not has_smiles_signal_for_id:
                 # Precomputed features keyed on a non-SMILES id (e.g. structure_id):
                 # scaffold splits degenerate and activity cliffs need SMILES
                 # fingerprints, so force a random split and disable cliff feedback.
+                requested_representation_name = representation_name
+                representation_name = "precomputed_tabular"
                 coerced_strategy, split_changed = _force_random_split_strategy(
                     requested_validation_strategy
                 )
@@ -1289,12 +1299,15 @@ class QSARTrainingToolkit(Toolkit):
                     "id_column": smiles_column,
                     "forced_random_split": bool(split_changed),
                     "disabled_activity_cliffs": bool(activity_cliff_feedback),
+                    "requested_representation_name": requested_representation_name,
+                    "effective_representation_name": representation_name,
                     "note": (
                         "Detected precomputed features with a non-SMILES id key "
                         f"('{smiles_column}'). Forced a random split and disabled "
                         "activity-cliff feedback: scaffold/cluster splits, activity "
-                        "cliffs, consensus ensembles and fingerprint applicability "
-                        "domain are molecule-only and do not apply to this dataset."
+                        "cliffs, consensus ensembles, molecular representations "
+                        "and fingerprint applicability domain are molecule-only "
+                        "and do not apply to this dataset."
                     ),
                 }
                 activity_cliff_feedback = False
@@ -1305,7 +1318,7 @@ class QSARTrainingToolkit(Toolkit):
                 representation_name in AUTOMATIC_TABULAR_REPRESENTATION_NAMES
                 and not explicit_representation
                 and not normalized_feature_columns
-                and _has_smiles_signal(train_csv, smiles_column)
+                and has_smiles_signal_for_id
                 and requested_validation_strategy is None
                 and validation_protocol in {"standard_qsar", "robust_qsar"}
             )
@@ -1314,7 +1327,7 @@ class QSARTrainingToolkit(Toolkit):
             if (
                 not representation_name
                 and not normalized_feature_columns
-                and _has_smiles_signal(train_csv, smiles_column)
+                and has_smiles_signal_for_id
                 and (
                     requested_validation_strategy is not None
                     or validation_protocol in {"standard_qsar", "robust_qsar"}

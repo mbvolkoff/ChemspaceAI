@@ -71,6 +71,17 @@ def _strip_unnamed_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ~df.columns.astype(str).str.startswith("Unnamed:")].copy()
 
 
+def _identifier_columns(df: pd.DataFrame, task: PredictionTaskSpec) -> List[str]:
+    """Return non-feature identifier columns worth carrying into artifacts."""
+    candidates = [*(task.smiles_columns or []), "smiles", "Drug_ID"]
+    columns: List[str] = []
+    excluded = set(task.target_columns)
+    for column in candidates:
+        if column in df.columns and column not in excluded and column not in columns:
+            columns.append(column)
+    return columns
+
+
 def _coerce_split_sizes(split_sizes: Optional[List[float]]) -> List[float]:
     if not split_sizes:
         return [0.8, 0.1, 0.1]
@@ -417,11 +428,8 @@ class TabICLBackend(PredictionBackend):
             raise InvalidPredictionInputError(f"Missing target column: {target_column}")
 
         feature_columns = self._select_feature_columns(dataset, [target_column], sanitized_args)
-        working = dataset[
-            feature_columns
-            + [target_column]
-            + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
-        ].copy()
+        id_columns = _identifier_columns(dataset, task)
+        working = dataset[feature_columns + [target_column] + id_columns].copy()
         working[target_column] = pd.to_numeric(working[target_column], errors="coerce")
         working = working.dropna(subset=[target_column]).reset_index(drop=True)
         if len(working) < MIN_TRAINING_ROWS:
@@ -633,7 +641,7 @@ class TabICLBackend(PredictionBackend):
                 **(
                     {
                         column: test_df[column].reset_index(drop=True)
-                        for column in ("Drug_ID", "smiles")
+                        for column in id_columns
                         if column in test_df.columns
                     }
                 ),

@@ -1,4 +1,5 @@
 import json
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -35,8 +36,12 @@ from cs_copilot.tools.prediction.session_state import (
 from cs_copilot.tools.prediction.training_orchestration import (
     apply_training_profile,
     collect_training_bundle_files,
+    has_smiles_signal,
+    infer_precomputed_feature_columns,
     materialize_primary_protocol_artifacts,
     normalize_json_list_argument,
+    resolve_tabular_dataset_context,
+    resolve_training_output_dir,
     write_training_summary,
 )
 
@@ -193,6 +198,55 @@ def test_training_orchestration_normalizes_agent_list_arguments():
         0.1,
         0.1,
     ]
+
+
+def test_training_orchestration_reads_explicit_s3_csv_without_path_mangling(monkeypatch):
+    csv_payload = "sequence_id,HIC_RT_min,desc1d_len,desc1d_charge\nseq_a,1.2,118,0.1\nseq_b,1.4,121,0.2\n"
+    calls: list[tuple[str, str]] = []
+
+    class FakeOpen:
+        def __init__(self, path: str, mode: str):
+            self.path = path
+            self.mode = mode
+
+        def __enter__(self):
+            calls.append((self.path, self.mode))
+            return StringIO(csv_payload)
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(
+        "cs_copilot.tools.prediction.training_orchestration.S3.open",
+        lambda path, mode="r": FakeOpen(path, mode),
+    )
+
+    train_csv = "s3://chatbot-assets/sessions/thread/workflows/thread/d1_1d_qsar_train.csv"
+
+    assert has_smiles_signal(train_csv, "sequence_id") is False
+    context = resolve_tabular_dataset_context(train_csv, id_column="sequence_id")
+    features = infer_precomputed_feature_columns(
+        train_csv,
+        id_column="sequence_id",
+        target_columns=["HIC_RT_min"],
+    )
+
+    assert context["resolved_id_column"] == "sequence_id"
+    assert context["skip_molecule_applicability_domain"] is True
+    assert features == ["desc1d_len", "desc1d_charge"]
+    assert calls
+    assert all(path == train_csv for path, _mode in calls)
+    assert all("s3:/" not in path.replace("s3://", "") for path, _mode in calls)
+
+
+def test_training_output_dir_normalizes_explicit_s3_uri_to_local_artifact_dir():
+    output_dir = resolve_training_output_dir(
+        "s3://chatbot-assets/sessions/thread/workflows/thread/model_outputs"
+    )
+
+    assert output_dir.is_absolute()
+    assert "s3:" not in output_dir.as_posix()
+    assert output_dir.name.startswith("model_outputs_")
 
 
 def test_training_orchestration_applies_profile_with_backend_specific_limits():

@@ -11,6 +11,7 @@ writing, and bundle file collection.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import shutil
@@ -19,6 +20,8 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 import pandas as pd
 from scipy.stats import kendalltau, spearmanr
+
+from cs_copilot.storage import S3
 
 from .ad_builder import build_applicability_domain_from_training_data
 from .backend import PredictionTaskSpec
@@ -59,6 +62,38 @@ def strip_unnamed_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ~df.columns.astype(str).str.startswith("Unnamed:")].copy()
 
 
+def read_csv_storage_aware(path: str, **kwargs: Any) -> pd.DataFrame:
+    """Read a CSV from an explicit S3/file path, local path, or session storage path."""
+    raw_path = str(path)
+    if not raw_path.startswith(("s3://", "file://")):
+        local_path = Path(raw_path).expanduser()
+        if local_path.exists():
+            return pd.read_csv(local_path, **kwargs)
+    with S3.open(raw_path, "r") as fh:
+        return pd.read_csv(fh, **kwargs)
+
+
+def resolve_training_output_dir(output_dir: str) -> Path:
+    """Resolve backend output directories without mangling explicit S3 URIs."""
+    raw_output_dir = str(output_dir)
+    if not raw_output_dir.startswith("s3://"):
+        return Path(raw_output_dir).expanduser().resolve()
+
+    digest = hashlib.sha256(raw_output_dir.encode("utf-8")).hexdigest()[:12]
+    last_part = raw_output_dir.rstrip("/").rsplit("/", 1)[-1] or "training_output"
+    safe_name = "".join(
+        character if character.isalnum() or character in {"-", "_", "."} else "_"
+        for character in last_part
+    ).strip("._-")
+    safe_name = safe_name or "training_output"
+    return (
+        Path(".files")
+        / "prediction_outputs"
+        / "s3_requested"
+        / f"{safe_name}_{digest}"
+    ).resolve()
+
+
 def has_smiles_signal_in_frame(frame: pd.DataFrame, column: str) -> bool:
     """Return True when ``column`` holds at least one parseable SMILES value."""
     if not column or column not in frame.columns:
@@ -79,9 +114,7 @@ def has_smiles_signal(train_csv: str, column: str, sample_size: int = 64) -> boo
     if not column:
         return False
     try:
-        frame = strip_unnamed_columns(
-            pd.read_csv(Path(train_csv).expanduser(), nrows=sample_size)
-        )
+        frame = strip_unnamed_columns(read_csv_storage_aware(train_csv, nrows=sample_size))
     except Exception:
         return True
     return has_smiles_signal_in_frame(frame, column)
@@ -118,9 +151,7 @@ def resolve_tabular_dataset_context(
     sample_size: int = 64,
 ) -> Dict[str, Any]:
     """Resolve id column and whether molecule-only QSAR machinery applies."""
-    frame = strip_unnamed_columns(
-        pd.read_csv(Path(train_csv).expanduser(), nrows=sample_size)
-    )
+    frame = strip_unnamed_columns(read_csv_storage_aware(train_csv, nrows=sample_size))
     resolved_id_column = resolve_dataset_id_column(frame, id_column)
     has_signal = has_smiles_signal_in_frame(frame, resolved_id_column)
     if skip_molecule_applicability_domain is None:
@@ -140,7 +171,7 @@ def infer_precomputed_feature_columns(
     row_id_column: str = "__qsar_row_id",
 ) -> List[str]:
     """Infer numeric feature columns from a precomputed tabular QSAR dataset."""
-    frame = strip_unnamed_columns(pd.read_csv(Path(train_csv).expanduser()))
+    frame = strip_unnamed_columns(read_csv_storage_aware(train_csv))
     resolved_id_column = resolve_dataset_id_column(frame, id_column)
     excluded = {resolved_id_column, row_id_column, *target_columns, *_NON_FEATURE_METADATA_COLUMNS}
     feature_columns = [
@@ -363,7 +394,7 @@ def build_applicability_domain_for_training(
     if not split_payload or "train" not in split_payload[0]:
         return {}
 
-    dataset = strip_unnamed_columns(pd.read_csv(Path(train_csv).expanduser()))
+    dataset = strip_unnamed_columns(read_csv_storage_aware(train_csv))
     train_indices = split_payload[0].get("train") or []
     smiles_column = task.smiles_columns[0] if task.smiles_columns else "smiles"
 

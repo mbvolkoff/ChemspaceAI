@@ -69,6 +69,17 @@ def _normalize_category_value(value: Any) -> Any:
     return value
 
 
+def _identifier_columns(df: pd.DataFrame, task: PredictionTaskSpec) -> List[str]:
+    """Return non-feature identifier columns worth carrying into artifacts."""
+    candidates = [*(task.smiles_columns or []), "smiles", "Drug_ID"]
+    columns: List[str] = []
+    excluded = set(task.target_columns)
+    for column in candidates:
+        if column in df.columns and column not in excluded and column not in columns:
+            columns.append(column)
+    return columns
+
+
 class LightGBMBackend(PredictionBackend):
     """Prediction backend built around LightGBM regressors."""
 
@@ -500,11 +511,8 @@ class LightGBMBackend(PredictionBackend):
             task,
             sanitized_args,
         )
-        working = dataset[
-            feature_columns
-            + [target_column]
-            + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
-        ].copy()
+        id_columns = _identifier_columns(dataset, task)
+        working = dataset[feature_columns + [target_column] + id_columns].copy()
         if len(working) < MIN_TRAINING_ROWS:
             raise InvalidPredictionInputError(
                 insufficient_training_rows_message(
@@ -641,6 +649,11 @@ class LightGBMBackend(PredictionBackend):
         test_predictions_path = model_dir / "test_predictions.csv"
         predictions_df = pd.DataFrame(
             {
+                **{
+                    column: encoded_working.iloc[test_idx][column].reset_index(drop=True)
+                    for column in id_columns
+                    if column in encoded_working.columns
+                },
                 target_column: y_pred.reset_index(drop=True),
                 "prediction": y_pred.reset_index(drop=True),
                 "y_true": y_test.reset_index(drop=True),

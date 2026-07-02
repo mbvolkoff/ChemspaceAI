@@ -52,6 +52,7 @@ from .training_orchestration import (
     collect_training_bundle_files,
     materialize_primary_protocol_artifacts,
     normalize_json_list_argument,
+    resolve_training_output_dir,
     resolve_tabular_dataset_context,
     write_training_summary,
 )
@@ -707,8 +708,8 @@ class LightGBMToolkit(Toolkit):
             argument_name="split_sizes",
         )
 
-        resolved_output_dir = str(Path(output_dir).expanduser().resolve())
-        root_output_path = Path(resolved_output_dir)
+        root_output_path = resolve_training_output_dir(output_dir)
+        resolved_output_dir = str(root_output_path)
         root_output_path.mkdir(parents=True, exist_ok=True)
 
         requested_extra_args, extra_activity_args = split_activity_cliff_args(extra_args)

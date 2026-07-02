@@ -5,7 +5,7 @@ import pytest
 
 import cs_copilot.tools.prediction.lightgbm_backend as lightgbm_backend_module
 from cs_copilot.tools.prediction.backend import InvalidPredictionInputError, PredictionTaskSpec
-from cs_copilot.tools.prediction.lightgbm_backend import LightGBMBackend
+from cs_copilot.tools.prediction.lightgbm_backend import LightGBMBackend, _identifier_columns
 
 
 def test_select_feature_columns_auto_includes_explicit_categorical_columns():
@@ -110,3 +110,21 @@ def test_lightgbm_defaults_to_cpu_even_when_gpu_is_detected(monkeypatch):
 
     assert backend._resolve_device_type({})[0] == "cpu"
     assert backend._resolve_device_type({"use_gpu": True})[0] == "gpu"
+
+
+def test_identifier_columns_include_non_smiles_sequence_id():
+    df = pd.DataFrame(
+        {
+            "sequence_id": ["seq_01"],
+            "sequence": ["EVQLVESGGGLVQPGGSLRLSCAASGFTFSSYA"],
+            "desc1d_length": [120],
+            "Y": [1.0],
+        }
+    )
+    task = PredictionTaskSpec(
+        task_type="regression",
+        smiles_columns=["sequence_id"],
+        target_columns=["Y"],
+    )
+
+    assert _identifier_columns(df, task) == ["sequence_id"]

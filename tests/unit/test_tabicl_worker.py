@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from cs_copilot.tools.prediction.backend import PredictionExecutionError
@@ -317,6 +318,8 @@ def test_tabicl_train_model_drops_all_nan_feature_columns(tmp_path, monkeypatch)
     assert result["feature_count"] == 1
     assert "feat_empty" not in seen["fit_columns"]
     assert "feat_empty" not in seen["predict_columns"]
+    predictions = pd.read_csv(result["test_predictions_path"])
+    assert "sequence_id" in predictions.columns
 
 
 def test_tabicl_train_model_errors_when_all_features_empty(tmp_path, monkeypatch):
