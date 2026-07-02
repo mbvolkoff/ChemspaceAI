@@ -21,7 +21,6 @@ The ESMFold call is isolated in ``_esmfold_predict_pdb`` so a paid hosted folder
 persistence logic.
 """
 
-import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -158,9 +157,7 @@ def _request_with_retries(method: str, url: str, **kwargs: Any):
             if attempt == STRUCTURE_API_RETRIES - 1:
                 break
             wait = 2**attempt
-            logger.warning(
-                "%s %s failed (%r); retrying in %ss...", method, url, exc, wait
-            )
+            logger.warning("%s %s failed (%r); retrying in %ss...", method, url, exc, wait)
             time.sleep(wait)
     raise StructurePredictionError(f"Remote request to {url} failed: {last_exc}") from last_exc
 
@@ -175,9 +172,7 @@ def _esmfold_predict_pdb(sequence: str) -> str:
     response = _request_with_retries("POST", ESMFOLD_API_URL, data=sequence)
     pdb_text = response.text
     if not pdb_text or "ATOM" not in pdb_text:
-        raise StructurePredictionError(
-            "ESMFold returned an empty or invalid structure."
-        )
+        raise StructurePredictionError("ESMFold returned an empty or invalid structure.")
     return pdb_text
 
 
@@ -445,7 +440,9 @@ class StructurePredictionToolkit(Toolkit):
                 error="Sequence must be a non-empty string.",
             )
 
-        invalid = sorted({residue for residue in normalized if residue not in SUPPORTED_AMINO_ACIDS})
+        invalid = sorted(
+            {residue for residue in normalized if residue not in SUPPORTED_AMINO_ACIDS}
+        )
         if invalid:
             return StructurePrediction(
                 structure_id=structure_id,
@@ -501,9 +498,7 @@ class StructurePredictionToolkit(Toolkit):
                 )
 
         try:
-            artifact = _save_structure_artifact(
-                structure_id, pdb_text, session_state=persist_state
-            )
+            artifact = _save_structure_artifact(structure_id, pdb_text, session_state=persist_state)
         except Exception as exc:  # noqa: BLE001
             return StructurePrediction(
                 structure_id=structure_id,
