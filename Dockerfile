@@ -97,7 +97,7 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then \
 #   so it is never imported unless a retrosynthesis tool is invoked.
 # - amd64: install everything (PyPI torch wheel for linux/x86_64 is CUDA).
 RUN if [ "$TARGETARCH" = "arm64" ]; then \
-        uv sync --frozen --no-dev --no-install-project \
+        uv sync --frozen --no-dev --no-install-project --extra hic \
             --no-install-package torch \
             --no-install-package torchvision \
             --no-install-package torchaudio \
@@ -107,7 +107,7 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then \
             --no-install-package chytorch-synplan \
             --no-install-package chytorch-rxnmap-synplan; \
     else \
-        uv sync --frozen --no-dev --no-install-project; \
+        uv sync --frozen --no-dev --no-install-project --extra hic; \
     fi
 
 # Application source
@@ -115,7 +115,7 @@ COPY . .
 
 # Install the local cs_copilot package into the already-populated venv
 RUN if [ "$TARGETARCH" = "arm64" ]; then \
-        uv sync --frozen --no-dev \
+        uv sync --frozen --no-dev --extra hic \
             --no-install-package torch \
             --no-install-package torchvision \
             --no-install-package torchaudio \
@@ -125,7 +125,7 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then \
             --no-install-package chytorch-synplan \
             --no-install-package chytorch-rxnmap-synplan; \
     else \
-        uv sync --frozen --no-dev; \
+        uv sync --frozen --no-dev --extra hic; \
     fi
 
 # Prisma / Node dependencies

@@ -15,6 +15,7 @@ services:
         TARGETARCH: ${TARGETARCH:-amd64}
     image: cs_copilot_chainlit-app
     container_name: cs_copilot-app
+    runtime: nvidia
     ports:
       - "${CHAINLIT_PORT:-8000}:8000"  # fallback 8000-8010 via docker-start.sh
     extra_hosts:
@@ -45,6 +46,15 @@ services:
       # Database Configuration (for Chainlit history)
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/chainlit
 
+      # HIC mining pipeline (pgvector-enabled Postgres, separate from the one above)
+      - HIC_PG_HOST=hic-postgres
+      - HIC_PG_PORT=5432
+      - HIC_PG_USER=${HIC_PG_USER:-hic_mining}
+      - HIC_PG_PASSWORD=${HIC_PG_PASSWORD:-hic_mining}
+      - HIC_PG_DATABASE=${HIC_PG_DATABASE:-hic_mining}
+      - CONTACT_EMAIL=${CONTACT_EMAIL:-}
+      - OPENALEX_API_KEY=${OPENALEX_API_KEY:-}
+
       # Chainlit storage client (MinIO) – required for persistent file/image elements
       # These mirror the MinIO credentials above but use the env var names that
       # Chainlit's ChainlitDataLayer reads (APP_AWS_* / DEV_AWS_ENDPOINT / BUCKET_NAME).
@@ -67,17 +77,12 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      hic-postgres:
+        condition: service_healthy
       minio-setup:
         condition: service_completed_successfully
       chainlit-db-init:
         condition: service_completed_successfully
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
     restart: unless-stopped
     networks:
       - cs_copilot-network
@@ -160,10 +165,37 @@ services:
     networks:
       - cs_copilot-network
 
+  # PostgreSQL + pgvector (for the HIC mining pipeline). Separate from the
+  # "postgres" service above (plain postgres:16-alpine, no vector extension,
+  # backs Chainlit's own chat history) since CREATE EXTENSION vector needs
+  # a pgvector-enabled image.
+  hic-postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cs_copilot-hic-postgres
+    ports:
+      - "${HIC_POSTGRES_PORT:-5442}:5432"
+    environment:
+      - POSTGRES_USER=${HIC_PG_USER:-hic_mining}
+      - POSTGRES_PASSWORD=${HIC_PG_PASSWORD:-hic_mining}
+      - POSTGRES_DB=${HIC_PG_DATABASE:-hic_mining}
+    volumes:
+      - hic-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${HIC_PG_USER:-hic_mining}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - cs_copilot-network
+
 volumes:
   minio-data:
     driver: local
   postgres-data:
+    driver: local
+  hic-postgres-data:
     driver: local
 
 networks:

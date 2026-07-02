@@ -74,6 +74,7 @@ cscopilot = "cs_copilot.cli:main"
 cscopilot-mcp = "cs_copilot.mcp.__main__:main"
 cscopilot-mcp-serve = "cs_copilot.mcp.__main__:serve_main"
 cscopilot-mcp-check = "cs_copilot.mcp.check:main"
+cscopilot-hic-mine = "cs_copilot.pipelines.hic_mining.cli:main"
 
 [project.optional-dependencies]
 postgresql = [
@@ -84,6 +85,15 @@ mcp = [
 ]
 synplanner = [
     "SynPlanner>=1.2.1",
+]
+hic = [
+    # agno.vectordb.pgvector requires psycopg v3 (not psycopg2-binary from the
+    # `postgresql` extra above, which is a different driver used only by the
+    # unrelated ChEMBL SQL fetcher).
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3",
+    "fastembed>=0.4",
+    "pdfplumber>=0.11",
 ]
 
 [dependency-groups]

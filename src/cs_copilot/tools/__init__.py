@@ -38,6 +38,7 @@ from .constants import *  # noqa: F403
 
 # ChEMBL toolkit now accessed via ChemblToolkit class
 from .databases.chembl import ChemblToolkit
+from .databases.hic_mining import HicDataToolkit
 
 # Import all the main classes and functions for the public API
 from .io.pointer_pandas_tools import PointerPandasTools
@@ -64,6 +65,7 @@ __all__ = [
     "PeptideDesignerToolkit",
     "SynPlannerToolkit",
     "ChemblToolkit",
+    "HicDataToolkit",
     "RobustnessAnalysisToolkit",
     # Visualization functions
     "save_gtm_plot",

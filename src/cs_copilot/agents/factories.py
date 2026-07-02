@@ -19,6 +19,7 @@ from cs_copilot.tools import (
     ChemblToolkit,
     ChemicalSimilarityToolkit,
     GTMToolkit,
+    HicDataToolkit,
     MolecularDesignerToolkit,
     PeptideDesignerToolkit,
     PointerPandasTools,
@@ -36,6 +37,7 @@ from .prompts import (
     CHEMBL_INSTRUCTIONS,
     CHEMOINFORMATICIAN_INSTRUCTIONS,  # Comprehensive chemoinformatics analysis
     GTM_AGENT_INSTRUCTIONS,  # Unified GTM agent (all GTM operations)
+    HIC_DATA_AGENT_INSTRUCTIONS,  # HIC/developability mining data agent
     MOLECULAR_DESIGNER_INSTRUCTIONS,
     PEPTIDE_DESIGNER_INSTRUCTIONS,  # Peptide Designer for amino acid sequence generation
     REPORT_GENERATOR_INSTRUCTIONS,  # Universal presentation layer
@@ -348,6 +350,33 @@ class ChEMBLDownloaderFactory(BaseAgentFactory):
                     "filtered_dataset_path": None,
                     "descriptor_parquet_path": None,
                     "standardization_report_path": None,
+                }
+            },
+        )
+
+
+class HicDataAgentFactory(BaseAgentFactory):
+    """Factory for creating the HIC/developability mining data agent."""
+
+    agent_type = "hic_data_agent"
+
+    def get_agent_config(self) -> AgentConfig:
+        return AgentConfig(
+            name="hic_data_agent",
+            description="""
+            You are a specialized agent for hydrophobic interaction chromatography (HIC)
+            and developability data mined from the PLAbDab-nano nanobody database.
+            You can query already-mined HIC/developability/purification measurements
+            (with provenance and confidence), trigger a new background mining batch run
+            over pending PLAbDab entries, and report on mining pipeline/job progress.
+            """,
+            tools=[
+                HicDataToolkit(),
+            ],
+            instructions=HIC_DATA_AGENT_INSTRUCTIONS,
+            session_state={
+                "hic_mining": {
+                    "last_job_id": None,
                 }
             },
         )
