@@ -76,10 +76,7 @@ def test_run_training_worker_reads_result_json(tmp_path, monkeypatch):
 
 
 def _write_minimal_train_csv(path: Path) -> None:
-    path.write_text(
-        "smiles,Y,feat_a\n"
-        + "\n".join(f"CCO,{idx / 10.0},{idx}" for idx in range(12))
-    )
+    path.write_text("smiles,Y,feat_a\n" + "\n".join(f"CCO,{idx / 10.0},{idx}" for idx in range(12)))
 
 
 def test_train_tabicl_model_wraps_worker_errors(tmp_path, monkeypatch):
@@ -209,14 +206,13 @@ def test_tabicl_checkpoint_config_defaults_to_auto_download(tmp_path):
     from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
 
     backend = TabICLBackend()
-    cfg = backend._resolve_checkpoint_config(
-        {"checkpoint_dir": str(tmp_path / "checkpoints")}
-    )
+    cfg = backend._resolve_checkpoint_config({"checkpoint_dir": str(tmp_path / "checkpoints")})
 
     assert cfg["allow_auto_download"] is True
-    assert cfg["checkpoint_path"] == (
-        tmp_path / "checkpoints" / "tabicl-regressor-v2-20260212.ckpt"
-    ).resolve()
+    assert (
+        cfg["checkpoint_path"]
+        == (tmp_path / "checkpoints" / "tabicl-regressor-v2-20260212.ckpt").resolve()
+    )
     assert cfg["checkpoint_path"].exists() is False
 
 
@@ -332,8 +328,7 @@ def test_tabicl_train_model_errors_when_all_features_empty(tmp_path, monkeypatch
 
     train_csv = tmp_path / "train.csv"
     train_csv.write_text(
-        "sequence_id,feat_a,Y\n"
-        + "\n".join(f"seq_{idx:04d},,{idx / 10.0}" for idx in range(12))
+        "sequence_id,feat_a,Y\n" + "\n".join(f"seq_{idx:04d},,{idx / 10.0}" for idx in range(12))
     )
 
     class FakeRegressor:
@@ -367,6 +362,44 @@ def test_tabicl_train_model_errors_when_all_features_empty(tmp_path, monkeypatch
                 "feature_columns": ["feat_a"],
             },
         )
+
+
+def test_tabicl_train_model_reports_actionable_message_for_tiny_dataset(tmp_path, monkeypatch):
+    from cs_copilot.tools.prediction.backend import (
+        InvalidPredictionInputError,
+        PredictionTaskSpec,
+    )
+    from cs_copilot.tools.prediction.tabicl_backend import TabICLBackend
+
+    # 6 usable rows -- below the shared 10-row minimum. The row-count check runs
+    # before any estimator work, so no fake regressor is needed.
+    train_csv = tmp_path / "tiny.csv"
+    train_csv.write_text(
+        "sequence_id,feat_a,Y\n" + "\n".join(f"seq_{idx},{idx},{idx / 10.0}" for idx in range(6))
+    )
+
+    backend = TabICLBackend()
+    monkeypatch.setattr(backend, "is_available", lambda: True)
+
+    with pytest.raises(InvalidPredictionInputError) as excinfo:
+        backend.train_model(
+            train_csv=str(train_csv),
+            output_dir=str(tmp_path / "out"),
+            task=PredictionTaskSpec(
+                task_type="regression",
+                smiles_columns=["sequence_id"],
+                target_columns=["Y"],
+            ),
+            extra_args={
+                "checkpoint_dir": str(tmp_path / "checkpoints"),
+                "feature_columns": ["feat_a"],
+            },
+        )
+
+    message = str(excinfo.value)
+    assert "only 6" in message
+    assert "at least 10" in message
+    assert "'Y'" in message
 
 
 def test_tabicl_predict_fills_all_nan_feature_columns(tmp_path, monkeypatch):

@@ -33,6 +33,34 @@ class PredictionExecutionError(PredictionBackendError):
     """Raised when a backend invocation fails during model execution."""
 
 
+#: Minimum number of usable rows required to train a QSAR model with a
+#: train/validation/test hold-out. Shared by every tabular backend and the
+#: split generator so the floor (and its error message) stay consistent.
+MIN_TRAINING_ROWS = 10
+
+
+def insufficient_training_rows_message(
+    n_rows: int,
+    *,
+    backend_label: str = "QSAR",
+    target_column: Optional[str] = None,
+) -> str:
+    """Build an actionable message for datasets below :data:`MIN_TRAINING_ROWS`.
+
+    The text is surfaced verbatim to the calling agent, so it names the actual
+    row count, the minimum, and concrete next steps rather than a bare floor.
+    """
+    target_clause = f" for target '{target_column}'" if target_column else ""
+    return (
+        f"{backend_label} training needs at least {MIN_TRAINING_ROWS} usable rows, "
+        f"but only {n_rows} remain{target_clause} after dropping rows with a missing "
+        "target. A train/validation/test hold-out needs enough rows for a non-empty "
+        "validation and test partition. Provide more measured data (both the LightGBM "
+        "and TabICL backends share this minimum, so switching backend will not help), "
+        "or reduce the number of rows with a missing target."
+    )
+
+
 @dataclass
 class PredictionTaskSpec:
     """Declarative description of a prediction task supported by a model."""

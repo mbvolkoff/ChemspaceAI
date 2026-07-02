@@ -22,12 +22,14 @@ from cs_copilot.storage import S3
 from cs_copilot.tools.activity_cliffs import ACTIVITY_CLIFF_ANNOTATION_PREFIX
 
 from .backend import (
+    MIN_TRAINING_ROWS,
     BackendNotAvailableError,
     InvalidPredictionInputError,
     PredictionBackend,
     PredictionExecutionError,
     PredictionModelRecord,
     PredictionTaskSpec,
+    insufficient_training_rows_message,
 )
 from .backend_capabilities import enrich_backend_environment
 from .qsar_training_policy import describe_compute_environment, project_now
@@ -503,9 +505,13 @@ class LightGBMBackend(PredictionBackend):
             + [target_column]
             + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
         ].copy()
-        if len(working) < 10:
+        if len(working) < MIN_TRAINING_ROWS:
             raise InvalidPredictionInputError(
-                "LightGBM V1 requires at least 10 rows after target cleanup."
+                insufficient_training_rows_message(
+                    len(working),
+                    backend_label="LightGBM V1",
+                    target_column=target_column,
+                )
             )
 
         encoded_features, categorical_mappings = self._encode_categorical_frame(

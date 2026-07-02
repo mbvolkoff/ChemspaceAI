@@ -25,12 +25,14 @@ from cs_copilot.storage import S3
 from cs_copilot.tools.activity_cliffs import ACTIVITY_CLIFF_ANNOTATION_PREFIX
 
 from .backend import (
+    MIN_TRAINING_ROWS,
     BackendNotAvailableError,
     InvalidPredictionInputError,
     PredictionBackend,
     PredictionExecutionError,
     PredictionModelRecord,
     PredictionTaskSpec,
+    insufficient_training_rows_message,
 )
 from .backend_capabilities import enrich_backend_environment
 from .qsar_training_policy import project_now
@@ -391,9 +393,10 @@ class TabICLBackend(PredictionBackend):
 
         sanitized_args = self._sanitize_train_extra_args(extra_args)
         checkpoint_cfg = self._resolve_checkpoint_config(sanitized_args)
-        if not checkpoint_cfg["checkpoint_path"].exists() and not checkpoint_cfg[
-            "allow_auto_download"
-        ]:
+        if (
+            not checkpoint_cfg["checkpoint_path"].exists()
+            and not checkpoint_cfg["allow_auto_download"]
+        ):
             raise InvalidPredictionInputError(
                 "TabICL checkpoint not found at the expected persistent path: "
                 f"{checkpoint_cfg['checkpoint_path']}. Provision this checkpoint before training "
@@ -421,9 +424,13 @@ class TabICLBackend(PredictionBackend):
         ].copy()
         working[target_column] = pd.to_numeric(working[target_column], errors="coerce")
         working = working.dropna(subset=[target_column]).reset_index(drop=True)
-        if len(working) < 10:
+        if len(working) < MIN_TRAINING_ROWS:
             raise InvalidPredictionInputError(
-                "TabICL V1 requires at least 10 rows after target cleanup."
+                insufficient_training_rows_message(
+                    len(working),
+                    backend_label="TabICL V1",
+                    target_column=target_column,
+                )
             )
 
         if split_payload is None:
