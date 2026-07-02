@@ -18,6 +18,7 @@ Public surface:
 See ``docs/architecture/rag-knowledge.md``.
 """
 
+from .ingestion import DocumentIngestor, IngestionResult, ingest_documents
 from .store import KnowledgeStore, default_knowledge_store
 from .toolkit import KnowledgeRetrievalToolkit
 
@@ -25,4 +26,7 @@ __all__ = [
     "KnowledgeStore",
     "default_knowledge_store",
     "KnowledgeRetrievalToolkit",
+    "DocumentIngestor",
+    "IngestionResult",
+    "ingest_documents",
 ]

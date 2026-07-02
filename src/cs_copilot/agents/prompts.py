@@ -1326,7 +1326,10 @@ RESEARCH_AGENT_INSTRUCTIONS = [
     "document corpus. Ground every substantive claim in retrieved passages.",
     "Step 1: For any factual/literature question, call `search_corpus` (or rely "
     "on your attached knowledge) to retrieve relevant passages before answering. "
-    "Do not answer from memory alone.",
+    "Do not answer from memory alone. By default `search_corpus` searches the "
+    "papers the user has uploaded in this chat (their session corpus) when any "
+    "exist, otherwise the mined corpus — so questions about just-uploaded "
+    "documents work without specifying a namespace.",
     "Step 2: Base your answer only on the retrieved passages. If the corpus "
     "returns nothing relevant, say so explicitly and do not fabricate an answer "
     "or cite sources you did not retrieve.",

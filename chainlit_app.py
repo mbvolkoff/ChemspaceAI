@@ -102,6 +102,14 @@ def _sync_shared_session_state(session_agent):
         session_agent.session_state.setdefault("uploaded_files", {})
         session_agent.session_state["uploaded_files"].update(uploaded_files)
 
+    # Point the Research agent at the session's uploaded corpus (if any) so
+    # search_corpus retrieves from the just-uploaded papers by default. Set once
+    # a corpus has been ingested for this chat (see the upload handler).
+    research_namespace = cl.user_session.get("research_namespace")
+    if research_namespace:
+        session_agent.session_state.setdefault("research", {})
+        session_agent.session_state["research"]["active_namespace"] = research_namespace
+
 
 def _get_or_create_session_agent(team_mode: str):
     agents_by_mode = cl.user_session.get("agents_by_mode") or {}
@@ -348,6 +356,18 @@ async def on_chat_end():
         except Exception as e:
             # Gracefully handle any errors since this is optional functionality
             logger.debug(f"Could not save messages on chat end: {e}")
+
+    # Best-effort teardown of this chat's ephemeral uploaded corpus so session
+    # vector tables don't accumulate (chat-end is not guaranteed to fire).
+    research_namespace = cl.user_session.get("research_namespace")
+    if research_namespace:
+        try:
+            from cs_copilot.knowledge import default_knowledge_store
+
+            default_knowledge_store(research_namespace).drop()
+            logger.debug("Dropped session corpus %s on chat end", research_namespace)
+        except Exception as e:  # noqa: BLE001 - cleanup is best-effort
+            logger.debug("Could not drop session corpus on chat end: %s", e)
 
 
 # ---------- regex helpers --------------------------------------------------- #
@@ -1364,6 +1384,82 @@ async def _handle_file_uploads(files: list, session_id: str) -> list[str]:
     return uploaded_paths
 
 
+# Suffixes the RAG extractor can turn into searchable text (see
+# cs_copilot.pipelines.hic_mining.extraction.pdf_extract.extract).
+_INGESTIBLE_SUFFIXES = {".pdf", ".xml"}
+
+
+def _session_corpus_namespace(thread_id: str) -> str:
+    """Namespace for this chat's ephemeral uploaded corpus."""
+    return f"session:{thread_id}"
+
+
+async def _ingest_uploaded_documents(uploaded_paths: list, thread_id: str, session_agent) -> None:
+    """Embed uploaded PDFs/XML into this chat's session corpus and point the
+    Research agent at it.
+
+    Best-effort: extraction/embedding runs in a worker thread with a progress
+    step; any failure is surfaced as a chat message rather than raised into the
+    turn. Non-ingestible uploads are ignored here (they keep their normal
+    uploaded-file behavior).
+    """
+    ingestible = [
+        p for p in uploaded_paths if Path(p.split("/")[-1]).suffix.lower() in _INGESTIBLE_SUFFIXES
+    ]
+    if not ingestible:
+        return
+
+    namespace = _session_corpus_namespace(thread_id)
+    try:
+        async with cl.Step(
+            name=f"Ingesting {len(ingestible)} document(s) into your research corpus"
+        ):
+            local_paths = []
+            for s3_path in ingestible:
+                filename = s3_path.split("/")[-1]
+                local_path = await _materialize_file_to_local(s3_path, filename)
+                local_paths.append(str(local_path))
+
+            # Imported here so a missing optional `hic` extra (fastembed/pgvector)
+            # degrades to a clear message instead of breaking app import.
+            from cs_copilot.knowledge import ingest_documents
+
+            results = await asyncio.to_thread(ingest_documents, local_paths, namespace)
+    except Exception as e:  # noqa: BLE001 - never break the chat turn on ingestion failure
+        logger.exception("Document ingestion failed")
+        await cl.Message(
+            content=f"⚠️ Could not ingest uploaded documents for search: {e}",
+            author="assistant",
+        ).send()
+        return
+
+    ingested = [r for r in results if not r.error]
+    failed = [r for r in results if r.error]
+
+    if ingested:
+        # Route the Research agent's search_corpus to this session corpus.
+        cl.user_session.set("research_namespace", namespace)
+        _sync_shared_session_state(session_agent)
+
+        total_chunks = sum(r.chunks for r in ingested)
+        summary = ", ".join(f"`{r.document}` ({r.chunks} chunks)" for r in ingested)
+        note = (
+            f"🔎 **Ingested {len(ingested)} document(s)** into your research corpus "
+            f"({total_chunks} chunks): {summary}.\n\n"
+            'Ask the **Research** agent about them (e.g. "what does the uploaded '
+            'paper say about …").'
+        )
+        if failed:
+            note += "\n\n" + "\n".join(f"- ⚠️ `{r.document}` failed: {r.error}" for r in failed)
+        await cl.Message(content=note, author="assistant").send()
+    elif failed:
+        await cl.Message(
+            content="⚠️ None of the uploaded documents could be ingested:\n"
+            + "\n".join(f"- `{r.document}`: {r.error}" for r in failed),
+            author="assistant",
+        ).send()
+
+
 # ---------- main relay ------------------------------------------------------ #
 async def relay(stream):
     assistant = None  # Will be created when we have content
@@ -1686,6 +1782,10 @@ async def main(user_msg: cl.Message):
                         author="assistant",
                     ).send()
                     logger.debug("Confirmation message sent to UI")
+
+                    # Auto-ingest uploaded PDFs/XML into this chat's research
+                    # corpus so the Research agent can answer questions about them.
+                    await _ingest_uploaded_documents(uploaded_paths, thread_id, session_agent)
                 else:
                     logger.debug("No files were successfully uploaded")
             else:

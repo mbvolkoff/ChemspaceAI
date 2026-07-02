@@ -108,6 +108,24 @@ class KnowledgeStore:
         """Embed a piece of text into this corpus (chunking handled upstream)."""
         self.as_knowledge().add_content(text_content=text, name=name, metadata=metadata)
 
+    def drop(self) -> None:
+        """Best-effort drop of this corpus's pgvector table.
+
+        Used to tear down ephemeral corpora (e.g. a per-session uploaded corpus)
+        so they don't accumulate. Idempotent (``DROP TABLE IF EXISTS``); never
+        raises — a failed drop is logged and swallowed.
+        """
+        from sqlalchemy import create_engine, text
+
+        engine = create_engine(self._db_url)
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f'DROP TABLE IF EXISTS "{self._schema}"."{self.table_name}"'))
+        except Exception:  # noqa: BLE001 - cleanup is best-effort
+            logger.warning("Failed to drop corpus table %s.%s", self._schema, self.table_name)
+        finally:
+            engine.dispose()
+
 
 def default_knowledge_store(
     namespace: str, *, max_results: int = _DEFAULT_MAX_RESULTS

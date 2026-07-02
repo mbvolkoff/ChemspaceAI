@@ -21,6 +21,14 @@ logger = logging.getLogger(__name__)
 _DEFAULT_NAMESPACE = "hic"
 
 
+def _namespace_from_state(session_state: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Read the active corpus namespace the app set into session state, if any."""
+    try:
+        return (session_state or {}).get("research", {}).get("active_namespace")
+    except Exception:  # noqa: BLE001 - malformed state must not break retrieval
+        return None
+
+
 class KnowledgeRetrievalToolkit(Toolkit):
     """Search an embedded document corpus (RAG retrieval)."""
 
@@ -34,6 +42,7 @@ class KnowledgeRetrievalToolkit(Toolkit):
         query: str,
         namespace: Optional[str] = None,
         max_results: int = 10,
+        session_state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Retrieve the most relevant passages from an embedded document corpus.
 
@@ -41,14 +50,19 @@ class KnowledgeRetrievalToolkit(Toolkit):
         rather than relying on model memory. Each hit includes the passage text,
         its source name, and metadata — always cite these back to the user.
 
+        By default this searches the session's active corpus — the papers the
+        user has uploaded in this chat, if any — falling back to the persistent
+        mined corpus otherwise. Pass ``namespace`` only to target a specific
+        corpus explicitly.
+
         Args:
             query: natural-language search query.
-            namespace: which corpus to search (defaults to this toolkit's
-                namespace). Examples: "hic" (mined nanobody papers), or a
-                session-scoped uploaded corpus.
+            namespace: which corpus to search. Omit to use the session's active
+                corpus (uploaded papers) or the default mined corpus.
             max_results: maximum number of passages to return.
         """
-        target = namespace or self._namespace
+        # Resolution order: explicit arg > app-set active namespace > default.
+        target = namespace or _namespace_from_state(session_state) or self._namespace
         try:
             store = default_knowledge_store(target)
             hits = store.search(query, max_results=max_results)
