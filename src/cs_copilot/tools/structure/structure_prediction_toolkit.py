@@ -116,10 +116,15 @@ def _normalize_protein_sequence(raw_sequence: Any) -> Optional[str]:
 
 
 def _mean_plddt_from_pdb(pdb_text: str) -> Optional[float]:
-    """Mean per-residue pLDDT from a PDB's CA B-factor column.
+    """Mean per-residue pLDDT (0-100 scale) from a PDB's CA B-factor column.
 
-    ESMFold and AlphaFold both store per-residue confidence (pLDDT, 0-100) in the
+    ESMFold and AlphaFold both store per-residue confidence (pLDDT) in the
     B-factor field; averaging the CA atoms gives a global confidence score.
+
+    Sources disagree on scale: AlphaFold DB uses 0-100, but the public ESMFold
+    (esmatlas) endpoint returns pLDDT on a 0-1 scale. We normalize the 0-1 case
+    to 0-100 so a single confidence threshold works regardless of the tier that
+    produced the structure.
     """
     values: List[float] = []
     for line in pdb_text.splitlines():
@@ -134,6 +139,9 @@ def _mean_plddt_from_pdb(pdb_text: str) -> Optional[float]:
             continue
     if not values:
         return None
+    # Rescale 0-1 pLDDT (esmatlas ESMFold) up to the canonical 0-100 scale.
+    if max(values) <= 1.0:
+        values = [value * 100.0 for value in values]
     return round(sum(values) / len(values), 2)
 
 

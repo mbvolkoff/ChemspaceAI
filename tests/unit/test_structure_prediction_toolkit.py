@@ -54,6 +54,16 @@ def test_mean_plddt_reads_ca_bfactors():
     assert _mean_plddt_from_pdb("no atoms here") is None
 
 
+def test_mean_plddt_rescales_esmfold_0_to_1_scale():
+    """esmatlas ESMFold stores pLDDT on a 0-1 scale; normalize to 0-100."""
+    fractional_pdb = (
+        "ATOM      1  CA  MET A   1      12.000  12.000  12.000  1.00  0.80           C\n"
+        "ATOM      2  CA  LYS A   2      13.000  13.000  13.000  1.00  0.60           C\n"
+        "TER\n"
+    )
+    assert _mean_plddt_from_pdb(fractional_pdb) == 70.0
+
+
 def test_esmfold_fold_persists_artifact(monkeypatch):
     """A valid sequence with no accession folds via ESMFold and is persisted."""
     monkeypatch.setattr(structure_module, "_esmfold_predict_pdb", lambda seq: _FAKE_PDB)
