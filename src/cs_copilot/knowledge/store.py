@@ -1,0 +1,128 @@
+#!/usr/bin/env python
+# coding: utf-8
+"""
+Namespaced vector-store wrapper over Agno ``Knowledge`` (PgVector + FastEmbed).
+
+One ``KnowledgeStore`` == one corpus, identified by a ``namespace`` string that
+maps to a dedicated pgvector table (``{namespace}_document_chunks`` in schema
+``ai``). This keeps corpora isolated: the persistent ``hic`` corpus, a
+session-scoped uploaded corpus (``session:{thread}``), and fetched web pages
+(``web:{thread}``) never bleed into one another.
+
+Construction is cheap and does not touch the database or download the embedding
+model — the first ``search()``/``ingest()`` call does. FastEmbed
+(BAAI/bge-small-en-v1.5, local ONNX) is used for embeddings rather than a hosted
+API: the project is DeepSeek-first (no first-party embedding endpoint) and this
+avoids a second paid API key.
+"""
+
+import logging
+import re
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+_SCHEMA = "ai"
+_DEFAULT_MAX_RESULTS = 10
+
+
+def _table_for(namespace: str) -> str:
+    """Map a namespace to its pgvector table name.
+
+    ``"hic"`` resolves to ``hic_document_chunks`` — backward-compatible with the
+    table the HIC mining pipeline already populates. Arbitrary namespaces
+    (e.g. ``"session:abc123"``) are sanitized to a safe identifier.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "_", (namespace or "default").strip().lower()).strip("_")
+    return f"{slug or 'default'}_document_chunks"
+
+
+def _doc_to_dict(doc: Any) -> Dict[str, Any]:
+    """Serialize an Agno retrieval Document into a JSON-safe hit dict."""
+    payload: Dict[str, Any] = {}
+    try:
+        payload = doc.to_dict()
+    except Exception:  # noqa: BLE001 - fall back to attribute access
+        payload = {}
+    return {
+        "content": getattr(doc, "content", None) or payload.get("content"),
+        "name": getattr(doc, "name", None) or payload.get("name"),
+        "metadata": getattr(doc, "meta_data", None) or payload.get("meta_data") or {},
+        "score": getattr(doc, "reranking_score", None),
+    }
+
+
+class KnowledgeStore:
+    """A single namespaced corpus backed by pgvector + FastEmbed."""
+
+    def __init__(
+        self,
+        namespace: str,
+        db_url: str,
+        *,
+        schema: str = _SCHEMA,
+        max_results: int = _DEFAULT_MAX_RESULTS,
+    ) -> None:
+        self.namespace = namespace
+        self.table_name = _table_for(namespace)
+        self._db_url = db_url
+        self._schema = schema
+        self._max_results = max_results
+        self._knowledge = None  # built lazily on first use
+
+    def as_knowledge(self):
+        """Return the underlying Agno ``Knowledge`` (for attaching to an Agent).
+
+        Built lazily so merely constructing a store — e.g. while assembling a
+        team — never connects to Postgres or loads the embedding model.
+        """
+        if self._knowledge is None:
+            from agno.knowledge.embedder.fastembed import FastEmbedEmbedder
+            from agno.knowledge.knowledge import Knowledge
+            from agno.vectordb.pgvector import PgVector, SearchType
+
+            self._knowledge = Knowledge(
+                vector_db=PgVector(
+                    table_name=self.table_name,
+                    schema=self._schema,
+                    db_url=self._db_url,
+                    search_type=SearchType.hybrid,
+                    embedder=FastEmbedEmbedder(),
+                ),
+                max_results=self._max_results,
+            )
+        return self._knowledge
+
+    def search(self, query: str, max_results: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Retrieve the most relevant chunks for ``query`` as JSON-safe dicts."""
+        docs = self.as_knowledge().search(query=query, max_results=max_results or self._max_results)
+        return [_doc_to_dict(d) for d in docs]
+
+    def ingest(
+        self,
+        text: str,
+        *,
+        name: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Embed a piece of text into this corpus (chunking handled upstream)."""
+        self.as_knowledge().add_content(text_content=text, name=name, metadata=metadata)
+
+
+def default_knowledge_store(
+    namespace: str, *, max_results: int = _DEFAULT_MAX_RESULTS
+) -> KnowledgeStore:
+    """Build a ``KnowledgeStore`` from the shared pgvector connection config.
+
+    Reuses the HIC pipeline's Postgres configuration (``HIC_PG_*`` env), which
+    points at the pgvector-enabled ``hic-postgres`` service — the same instance
+    every corpus lives in. (A dedicated RAG config is future work; see
+    ``docs/architecture/rag-knowledge.md``.) Raises ``HicConfigError`` if the
+    pgvector connection is not configured.
+    """
+    from cs_copilot.pipelines.hic_mining.config import HicConfig
+    from cs_copilot.pipelines.hic_mining.db.engine import postgres_dsn
+
+    config = HicConfig.from_env()
+    config.require_postgres()
+    return KnowledgeStore(namespace=namespace, db_url=postgres_dsn(config), max_results=max_results)

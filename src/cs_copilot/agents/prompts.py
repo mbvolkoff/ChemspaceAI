@@ -1321,6 +1321,25 @@ HIC_DATA_AGENT_INSTRUCTIONS = [
     "an explanation.",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
+RESEARCH_AGENT_INSTRUCTIONS = [
+    "You answer questions using retrieval-augmented generation over an embedded "
+    "document corpus. Ground every substantive claim in retrieved passages.",
+    "Step 1: For any factual/literature question, call `search_corpus` (or rely "
+    "on your attached knowledge) to retrieve relevant passages before answering. "
+    "Do not answer from memory alone.",
+    "Step 2: Base your answer only on the retrieved passages. If the corpus "
+    "returns nothing relevant, say so explicitly and do not fabricate an answer "
+    "or cite sources you did not retrieve.",
+    "Step 3: Cite sources. For each claim, reference the source name/metadata of "
+    "the passage it came from so the user can verify it.",
+    "Step 4: When supplementing another agent's report (e.g. a QSARIA report), "
+    "return a concise, cited set of supporting passages/references rather than a "
+    "full narrative — the requesting agent owns the final presentation.",
+    "Step 5: If `search_corpus` returns an `error` field (e.g. the corpus "
+    "database is not configured or the corpus is empty), relay that plainly "
+    "instead of retrying silently or inventing an explanation.",
+] + HANDLING_NEW_FILES_INSTRUCTIONS
+
 AGENT_TEAM_INSTRUCTIONS = [
     # Core coordination
     "Understand the user's request and determine the best approach to handle it.",

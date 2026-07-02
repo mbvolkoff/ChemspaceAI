@@ -6,6 +6,7 @@ Contains the base factory class and all specialized factory implementations.
 """
 
 import logging
+import os
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from typing import Any, Dict, List, Optional
 from agno.agent import Agent
 from agno.models.base import Model  # Agno v2 base class
 
+from cs_copilot.knowledge import KnowledgeRetrievalToolkit, default_knowledge_store
 from cs_copilot.tools import (
     ActivityCliffToolkit,
     AutoencoderToolkit,
@@ -61,6 +63,7 @@ from .prompts import (
     QSAR_REPORT_INSTRUCTIONS,
     QSAR_TRAINING_INSTRUCTIONS,
     REPORT_GENERATOR_INSTRUCTIONS,  # Universal presentation layer
+    RESEARCH_AGENT_INSTRUCTIONS,  # RAG agent over embedded document corpora
     ROBUSTNESS_EVALUATION_INSTRUCTIONS,
     SYNPLANNER_INSTRUCTIONS,
 )
@@ -75,6 +78,9 @@ class AgentConfig:
     tools: List[Any] = field(default_factory=list)
     instructions: List[str] = field(default_factory=list)
     session_state: Dict[str, Any] = field(default_factory=dict)
+    # Optional Agno Knowledge for RAG agents; when set, the agent is created
+    # with search_knowledge=True so it can retrieve from the corpus.
+    knowledge: Any = None
 
     def validate(self) -> None:
         """Validate the agent configuration."""
@@ -173,6 +179,9 @@ class BaseAgentFactory(ABC):
             # Add optional parameters if they exist
             if config.instructions:
                 agent_kwargs["instructions"] = config.instructions
+            if config.knowledge is not None:
+                agent_kwargs["knowledge"] = config.knowledge
+                agent_kwargs["search_knowledge"] = True
             if provided_session_state is not None:
                 if config.session_state:
                     _merge_session_state_defaults(provided_session_state, config.session_state)
@@ -412,6 +421,56 @@ class HicDataAgentFactory(BaseAgentFactory):
             session_state={
                 "hic_mining": {
                     "last_job_id": None,
+                }
+            },
+        )
+
+
+class ResearchAgentFactory(BaseAgentFactory):
+    """Factory for the RAG research agent.
+
+    Answers questions grounded in an embedded document corpus (retrieval +
+    citations) via the shared ``cs_copilot.knowledge`` core, instead of relying
+    on model memory. Attaches a namespaced ``Knowledge`` for agentic retrieval
+    plus the ``search_corpus`` tool for explicit lookups. The namespace defaults
+    to the persistent ``hic`` corpus and is overridable via the
+    ``RAG_DEFAULT_NAMESPACE`` env var; per-session uploaded corpora arrive with
+    the ingestion layer (see docs/architecture/rag-knowledge.md).
+    """
+
+    agent_type = "research_agent"
+
+    def get_agent_config(self) -> AgentConfig:
+        namespace = os.getenv("RAG_DEFAULT_NAMESPACE", "hic")
+
+        # Attach the Knowledge only when pgvector is actually configured. If it
+        # is not, the agent still loads with the retrieval toolkit (which
+        # returns a friendly error until a corpus DB is available), so team
+        # assembly never hard-fails on a missing/optional RAG database.
+        knowledge = None
+        try:
+            knowledge = default_knowledge_store(namespace).as_knowledge()
+        except Exception as exc:  # noqa: BLE001 - optional capability, degrade gracefully
+            self.logger.info("Research agent knowledge unavailable (%s); tool-only mode", exc)
+
+        return AgentConfig(
+            name="research_agent",
+            description="""
+            You are a research assistant that answers questions grounded in a
+            corpus of source documents (scientific papers and, later, manually
+            uploaded files and web pages) using retrieval-augmented generation.
+            You retrieve relevant passages from the embedded corpus and ground
+            every claim in them, always citing the source. When nothing relevant
+            is found, you say so rather than inventing an answer. You can also
+            supplement other agents' reports with literature/context on request.
+            """,
+            tools=[KnowledgeRetrievalToolkit(namespace=namespace)],
+            instructions=RESEARCH_AGENT_INSTRUCTIONS,
+            knowledge=knowledge,
+            session_state={
+                "research": {
+                    "active_namespace": namespace,
+                    "last_query": None,
                 }
             },
         )
