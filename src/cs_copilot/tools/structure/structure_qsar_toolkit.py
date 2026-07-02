@@ -526,7 +526,7 @@ class StructureQSARToolkit(Toolkit):
         if not features_table_path:
             raise StructureQSARError(
                 "Featurization produced no combined feature table; "
-                "check that the 'structure' extra (freesasa, biotite) is installed."
+                "check that freesasa and biotite are installed (uv sync)."
             )
 
         feature_df = _load_dataset(features_table_path)
@@ -712,7 +712,7 @@ class StructureQSARToolkit(Toolkit):
         if not features_table_path:
             raise StructureQSARError(
                 "Featurization produced no combined feature table; "
-                "check that the 'structure' extra (freesasa, biotite) is installed."
+                "check that freesasa and biotite are installed (uv sync)."
             )
 
         feature_df = _load_dataset(features_table_path)

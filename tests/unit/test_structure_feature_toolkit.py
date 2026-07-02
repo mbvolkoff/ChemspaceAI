@@ -174,7 +174,7 @@ def test_feature_prefix_override(monkeypatch):
     assert not any(col.startswith("desc3d_") for col in columns)
 
 
-@pytest.mark.skipif(not _HAS_DEPS, reason="requires the 'structure' extra (freesasa, biotite)")
+@pytest.mark.skipif(not _HAS_DEPS, reason="requires freesasa and biotite")
 def test_real_featurization_on_fake_pdb(tmp_path, monkeypatch):
     """End-to-end with the real backends on a small synthetic helix PDB."""
     # A short poly-ALA stretch with roughly helical CA geometry.

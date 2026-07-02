@@ -23,8 +23,7 @@ session dataset -- mirroring the artifact-backed output contract used by the
 structure prediction and design toolkits.
 
 The heavy scientific dependencies (``freesasa``, ``biotite``) are imported
-lazily inside the compute helpers and are declared under the ``structure``
-optional extra, so importing this module stays cheap and MCP-safe.
+lazily inside the compute helpers so importing this module stays cheap.
 """
 
 from __future__ import annotations
@@ -624,8 +623,8 @@ class StructureFeatureToolkit(Toolkit):
             )
         except ImportError as exc:
             raise StructureFeatureError(
-                "Structure featurization requires the 'structure' extra "
-                "(freesasa, biotite). Install with: uv sync --extra structure"
+                "Structure featurization requires freesasa and biotite. "
+                "Reinstall dependencies with: uv sync"
             ) from exc
         except Exception as exc:  # noqa: BLE001 - one bad structure must not abort the batch
             logger.warning("Featurization failed for %s: %r", structure_id, exc)
