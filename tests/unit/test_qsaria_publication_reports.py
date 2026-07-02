@@ -171,6 +171,25 @@ def test_publication_latex_renderer_accepts_agent_markdown_and_unicode():
     assert r"\caption{Performances des modèles candidats LightGBM.}\label{tab:performance-metrics}\\" in latex
 
 
+def test_publication_latex_renderer_uses_report_language_for_babel_and_date():
+    payload = init_report_payload(
+        report_type="qsaria_publication",
+        title="QSARIA Workflow Report — PXR Challenge",
+        intro="",
+        metadata={"generated_date": "20260702_140301", "language": "en"},
+    )
+    for title in ("Introduction", "Materials and Methods", "Results", "Discussion", "Conclusion"):
+        section = add_section(payload, title=title)
+        add_paragraph_block(section, title="", text=f"{title} content.")
+
+    latex = render_report_payload_to_latex(payload)
+
+    assert r"\usepackage[english]{babel}" in latex
+    assert r"\usepackage[french]{babel}" not in latex
+    assert r"\date{2 July 2026 at 14:03}" in latex
+    assert "juillet" not in latex
+
+
 def test_append_report_section_accepts_markdown_content_blocks():
     payload = init_report_payload(
         report_type="qsaria_publication",
@@ -284,6 +303,79 @@ def test_publication_export_rebuilds_malformed_tables_from_markdown(monkeypatch,
     assert r"\caption{Table 1. Metrics.}" in latex
     assert r"\includegraphics" in latex
     assert "figures/01_parity_random.png" in result["session_files"]["figures"]
+
+
+def test_publication_export_repairs_agent_payload_regressions(monkeypatch, tmp_path):
+    original_prefix = _reset_storage(monkeypatch, tmp_path)
+    payload = init_report_payload(
+        report_type="publication",
+        title="PXR QSAR Publication Report",
+        intro="Scientific PXR framing.",
+        metadata={"language": "english"},
+    )
+    methods = add_section(payload, title="Materials and Methods")
+    add_paragraph_block(
+        methods,
+        title="",
+        text=(
+            "LightGBM was trained under the standard QSAR protocol. "
+            "In-domain and edge-domain thresholds were estimated from nearest-neighbor Tanimoto similarity."
+        ),
+    )
+    results = add_section(payload, title="Results")
+    results["blocks"].append(
+        {
+            "type": "table",
+            "columns": [],
+            "rows": [
+                ["Metric", "Random Split", "Scaffold Split"],
+                ["R²", "0.591", "0.484"],
+            ],
+            "caption": "Table 1. Test-set performance.",
+            "label": "tab:performance",
+        }
+    )
+    conclusion = add_section(payload, title="Conclusion")
+    add_paragraph_block(
+        conclusion,
+        title="",
+        text=(
+            "The RDKit All model was the best performer. "
+            "Future work should consider hyperparameter optimization and graph neural networks.\n\n"
+            "## References\n\n"
+            "[1] PXR reference."
+        ),
+    )
+
+    try:
+        result = QSARReportingToolkit().export_publication_report_bundle(
+            payload=payload,
+            report_id="pxr_report",
+            agent=DummyAgent(),
+        )
+    finally:
+        S3.prefix = original_prefix
+
+    exported_payload = json.loads(Path(result["session_files"]["payload"]).read_text())
+    markdown = Path(result["session_files"]["markdown"]).read_text()
+    latex = Path(result["session_files"]["latex"]).read_text()
+    assert exported_payload["metadata"]["generated_date"]
+    assert exported_payload["sections"][1]["blocks"][0]["columns"] == [
+        "Metric",
+        "Random Split",
+        "Scaffold Split",
+    ]
+    assert r"\date{}" not in latex
+    assert "Aucune colonne disponible" not in latex
+    assert "Metric" in latex
+    assert "In-domain" not in latex
+    assert "edge-domain" not in latex
+    assert "Future work" not in latex
+    assert "hyperparameter optimization" not in latex
+    assert "graph neural" not in latex
+    assert r"\section*{References}" in latex
+    assert r"\subsection*{References}" not in latex
+    assert "| Metric | Random Split | Scaffold Split |" in markdown
 
 
 def test_publication_export_removes_activity_cliffs_and_governance(monkeypatch, tmp_path):
@@ -430,6 +522,73 @@ def test_export_publication_report_bundle_copies_figure_files(monkeypatch, tmp_p
     assert Path(second["session_files"]["figures"]["figures/01_parity_random.png"]).read_bytes() == b"plot-a"
 
 
+def test_publication_export_auto_adds_persisted_parity_plots(monkeypatch, tmp_path):
+    original_prefix = _reset_storage(monkeypatch, tmp_path)
+    random_plot = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_random_seed_1.png"
+    random_plot_rmse = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_random_seed_1_rmse.png"
+    scaffold_plot = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_scaffold.png"
+    scaffold_plot_rmse = tmp_path / "model" / "artifacts" / "plots" / "parity_plot_scaffold_rmse.png"
+    residual_plot = tmp_path / "model" / "artifacts" / "plots" / "residuals_plot_scaffold.png"
+    random_plot.parent.mkdir(parents=True)
+    random_plot.write_bytes(b"random-plot")
+    random_plot_rmse.write_bytes(b"random-rmse-plot")
+    scaffold_plot.write_bytes(b"scaffold-plot")
+    scaffold_plot_rmse.write_bytes(b"scaffold-rmse-plot")
+    residual_plot.write_bytes(b"residual-plot")
+    metadata_path = tmp_path / "model" / "metadata.json"
+    metadata_path.write_text(
+        json.dumps(
+            {
+                "model_id": "pxr_model",
+                "plot_artifacts": {
+                    "parity_plot_random_seed_1": "artifacts/plots/parity_plot_random_seed_1.png",
+                    "parity_plot_random_seed_1_rmse": "artifacts/plots/parity_plot_random_seed_1_rmse.png",
+                    "parity_plot_scaffold": "artifacts/plots/parity_plot_scaffold.png",
+                    "parity_plot_scaffold_rmse": "artifacts/plots/parity_plot_scaffold_rmse.png",
+                    "residuals_plot_scaffold": "artifacts/plots/residuals_plot_scaffold.png",
+                },
+            }
+        )
+    )
+    payload = init_report_payload(
+        report_type="qsaria_publication",
+        title="PXR QSAR Publication Report",
+        intro="Payload intro.",
+        metadata={},
+    )
+    add_section(payload, title="Results")
+    markdown = "# PXR QSAR Publication Report\n\n## Results\n\nMetrics from training artifacts.\n"
+
+    try:
+        result = QSARReportingToolkit().export_publication_report_bundle(
+            payload=payload,
+            report_markdown=markdown,
+            report_id="pxr_report",
+            model_id="pxr_model",
+            model_root=str(metadata_path.parent),
+            metadata_path=str(metadata_path),
+            agent=DummyAgent(),
+        )
+    finally:
+        S3.prefix = original_prefix
+
+    figures = result["session_files"]["figures"]
+    assert set(figures) == {
+        "figures/01_parity_plot_random_seed_1_rmse.png",
+        "figures/02_parity_plot_scaffold_rmse.png",
+    }
+    assert Path(figures["figures/01_parity_plot_random_seed_1_rmse.png"]).read_bytes() == b"random-rmse-plot"
+    assert Path(figures["figures/02_parity_plot_scaffold_rmse.png"]).read_bytes() == b"scaffold-rmse-plot"
+    markdown_out = Path(result["session_files"]["markdown"]).read_text()
+    assert "![Random split](figures/01_parity_plot_random_seed_1_rmse.png)" in markdown_out
+    assert "![Scaffold split](figures/02_parity_plot_scaffold_rmse.png)" in markdown_out
+    assert "residuals_plot" not in markdown_out
+    latex = Path(result["session_files"]["latex"]).read_text()
+    assert r"\detokenize{figures/01_parity_plot_random_seed_1_rmse.png}" in latex
+    assert r"\detokenize{figures/02_parity_plot_scaffold_rmse.png}" in latex
+    assert "residuals_plot" not in latex
+
+
 def test_legacy_latex_export_routes_publication_payload_to_bundle(monkeypatch, tmp_path):
     original_prefix = _reset_storage(monkeypatch, tmp_path)
     try:
@@ -538,6 +697,7 @@ def test_qsar_report_prompt_requires_publication_export_and_no_invented_citation
     assert "numbered inline citations such as `[1]` and `[2]`" in instructions
     assert "final `References` section after `Conclusion`" in instructions
     assert "Only list sources that are actually cited" in instructions
+    assert "Do not introduce untrained backends, speculative future-work roadmaps" in instructions
     assert "Never call prediction-history tools, dataframe probes, `build_prediction_report_payload`" in instructions
     assert "do not fabricate literature background" in instructions
     assert "call `export_publication_report_bundle` before the final answer" in instructions

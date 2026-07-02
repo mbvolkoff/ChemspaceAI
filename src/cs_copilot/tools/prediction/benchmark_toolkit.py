@@ -738,6 +738,21 @@ class BenchmarkToolkit(Toolkit):
         target_columns = _coerce_list(target_columns) or []
         requested_backends = _coerce_list(backends)
         requested_tabicl_variants = _coerce_list(tabicl_candidate_variants)
+        if requested_backends and len({backend.lower() for backend in requested_backends}) == 1:
+            return {
+                "benchmark_started": False,
+                "blocked": True,
+                "reason": (
+                    "`benchmark_qsar_models` is reserved for multi-backend benchmark campaigns. "
+                    f"A single backend request ({requested_backends[0]}) must use the normal QSAR "
+                    "training facade so standard_qsar can run its representation pack without "
+                    "starting a benchmark."
+                ),
+                "next_step": (
+                    "Continue with the completed single-backend training workflow, then register "
+                    "and persist the model candidates returned by the training result."
+                ),
+            }
 
         benchmark_protocol = self._resolve_benchmark_protocol(benchmark_mode)
         compute_payload = self._resolve_compute_profile()

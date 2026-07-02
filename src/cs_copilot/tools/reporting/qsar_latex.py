@@ -80,6 +80,21 @@ FRENCH_MONTHS = {
     12: "décembre",
 }
 
+ENGLISH_MONTHS = {
+    1: "January",
+    2: "February",
+    3: "March",
+    4: "April",
+    5: "May",
+    6: "June",
+    7: "July",
+    8: "August",
+    9: "September",
+    10: "October",
+    11: "November",
+    12: "December",
+}
+
 COMPACT_PUBLICATION_SUBSECTIONS_TO_DROP = {
     "artifacts",
     "artefacts",
@@ -124,11 +139,35 @@ def escape_latex(text: Any) -> str:
     return value
 
 
-def _format_report_date(value: Any) -> str:
+def _report_language(payload: Dict[str, Any]) -> str:
+    metadata = payload.get("metadata", {}) or {}
+    raw = str(
+        metadata.get("language")
+        or metadata.get("report_language")
+        or metadata.get("REPORT_LANGUAGE")
+        or ""
+    ).strip().lower()
+    if raw.startswith(("en", "english", "anglais")):
+        return "english"
+    if raw.startswith(("fr", "french", "francais", "français")):
+        return "french"
+    headings = " ".join(str(section.get("title", "")) for section in payload.get("sections", []) or [])
+    headings = f"{payload.get('title', '')} {headings}".lower()
+    if "materials and methods" in headings or ("results" in headings and "discussion" in headings):
+        return "english"
+    return "french"
+
+
+def _format_report_date(value: Any, *, language: str = "french") -> str:
     raw = str(value or "").strip()
     for pattern in ("%Y%m%d_%H%M%S", "%Y%m%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
         try:
             parsed = datetime.strptime(raw.rstrip("Z"), pattern)
+            if language == "english":
+                date = f"{parsed.day} {ENGLISH_MONTHS[parsed.month]} {parsed.year}"
+                if "%H" in pattern:
+                    return f"{date} at {parsed.hour:02d}:{parsed.minute:02d}"
+                return date
             date = f"{parsed.day} {FRENCH_MONTHS[parsed.month]} {parsed.year}"
             if "%H" in pattern:
                 return f"{date} à {parsed.hour:02d} h {parsed.minute:02d} min"
@@ -189,6 +228,9 @@ def _render_table(
     label: Any = None,
     column_widths: List[Any] | None = None,
 ) -> str:
+    if not columns and rows and len(rows[0]) > 1:
+        columns = [str(cell) for cell in rows[0]]
+        rows = rows[1:]
     num_cols = max(len(columns), 1)
     widths = _table_widths(num_cols, column_widths)
     colspec = "@{}" + "".join([f"L{{{width:.2f}\\textwidth}}" for width in widths]) + "@{}"
@@ -422,7 +464,8 @@ def _render_markdown_text(text: Any, *, compact_publication: bool = False) -> st
                 skipping_subsection = True
                 cursor += 1
                 continue
-            output.append(r"\subsection*{" + escape_latex(heading) + "}")
+            command = r"\section*" if compact_publication and _plain_heading(heading) == "references" else r"\subsection*"
+            output.append(command + "{" + escape_latex(heading) + "}")
             pending_table_caption = heading
             cursor += 1
             continue
@@ -486,10 +529,13 @@ def _is_compact_publication(payload: Dict[str, Any]) -> bool:
 
 
 def render_report_payload_to_latex(payload: Dict[str, Any]) -> str:
-    parts: List[str] = [LATEX_PREAMBLE]
     title = escape_latex(payload.get("title", "Rapport QSAR"))
     intro = _render_markdown_text(payload.get("intro", ""), compact_publication=False)
     metadata = payload.get("metadata", {}) or {}
+    language = _report_language(payload)
+    parts: List[str] = [
+        LATEX_PREAMBLE.replace(r"\usepackage[french]{babel}", rf"\usepackage[{language}]{{babel}}")
+    ]
     compact_publication = _is_compact_publication(payload)
     sections = payload.get("sections", []) or []
     has_intro_section = any(
@@ -501,7 +547,7 @@ def render_report_payload_to_latex(payload: Dict[str, Any]) -> str:
         [
             rf"\title{{{title}}}",
             r"\author{ChemSpaceCopilot}",
-            rf"\date{{{escape_latex(_format_report_date(metadata.get('generated_date', metadata.get('trained_date', ''))))}}}",
+            rf"\date{{{escape_latex(_format_report_date(metadata.get('generated_date', metadata.get('trained_date', '')), language=language))}}}",
             r"\maketitle",
         ]
     )

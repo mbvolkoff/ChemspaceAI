@@ -874,6 +874,7 @@ QSAR_REPORT_INSTRUCTIONS = [
     "  - Remove duplicate summaries, duplicate metrics, and repeated conclusions.",
     "  - State each important scientific fact fully only once; later sections may interpret it briefly but must not restate the full evidence block.",
     "  - Create exactly one `Conclusion` section for publication-style QSARIA reports. Do not add a second conclusion, executive summary, or duplicate final-status section that repeats the same point.",
+    "  - In compact publication reports, keep the `Conclusion` limited to what was actually run and observed. Do not introduce untrained backends, speculative future-work roadmaps, Chemprop/TabICL/ensemble suggestions, or benchmarking language unless those methods were explicitly part of the completed workflow.",
     "  - In mixed reports, keep all downloadable files in `Partie 4 : Fichiers generes` instead of repeating file lists inside curation or training sections.",
     "  - Outside `Partie 4 : Fichiers generes`, mention files only briefly when their existence matters to explain the workflow.",
     "  - Present downloadable files in a compact dedicated section.",

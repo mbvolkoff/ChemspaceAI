@@ -152,6 +152,9 @@ def _payload_to_markdown(payload: Dict[str, Any]) -> str:
             elif block_type == "table":
                 columns = [str(column) for column in block.get("columns", []) or []]
                 rows = block.get("rows", []) or []
+                if not columns and rows and isinstance(rows[0], (list, tuple)) and len(rows[0]) > 1:
+                    columns = [str(cell) for cell in rows[0]]
+                    rows = rows[1:]
                 if columns:
                     lines.append("| " + " | ".join(columns) + " |")
                     lines.append("| " + " | ".join(["---"] * len(columns)) + " |")
@@ -196,10 +199,20 @@ PUBLICATION_BODY_DROP_TERMS = (
     "domaine d'applic",
     "hybrid_morgan_domain",
     "out-of-domain",
+    "in-domain",
+    "edge-domain",
     "edge-of-domain",
     "in-domain threshold",
     "edge_of_domain",
     "out_of_domain",
+    "future work",
+    "graph neural",
+    "ensemble approaches",
+    "alternative modeling approaches",
+    "repeated holdout",
+    "k-fold",
+    "cross-validation would provide",
+    "hyperparameter optimization",
 )
 
 
@@ -209,9 +222,19 @@ def _publication_body_drop_text(value: Any) -> bool:
 
 
 def _strip_publication_sentences(text: str) -> str:
-    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
-    kept = [part for part in parts if part and not _publication_body_drop_text(part)]
-    return " ".join(kept).strip()
+    blocks = re.split(r"(\n\s*#{1,6}\s+.+)", str(text or "").strip())
+    cleaned: List[str] = []
+    for block in blocks:
+        if not block:
+            continue
+        if re.match(r"\n\s*#{1,6}\s+", block):
+            cleaned.append(block.strip())
+            continue
+        parts = re.split(r"(?<=[.!?])\s+", block.strip())
+        kept = [part for part in parts if part and not _publication_body_drop_text(part)]
+        if kept:
+            cleaned.append(" ".join(kept).strip())
+    return "\n\n".join(cleaned).strip()
 
 
 def _sanitize_publication_markdown(markdown: str) -> str:
@@ -269,6 +292,27 @@ def _sanitize_publication_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         if clean_blocks or not section.get("blocks"):
             sections.append({**section, "blocks": clean_blocks})
     payload["sections"] = sections
+    return payload
+
+
+def _repair_publication_table_block(block: Dict[str, Any]) -> Dict[str, Any]:
+    if str(block.get("type") or "").lower() != "table":
+        return block
+    rows = block.get("rows") or []
+    if block.get("columns") or not rows or not isinstance(rows[0], (list, tuple)) or len(rows[0]) <= 1:
+        return block
+    return {**block, "columns": [str(cell) for cell in rows[0]], "rows": rows[1:]}
+
+
+def _prepare_publication_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    payload = _sanitize_publication_payload(payload)
+    metadata = payload.setdefault("metadata", {})
+    metadata.setdefault("generated_date", _utc_stamp())
+    for section in payload.get("sections", []) or []:
+        section["blocks"] = [
+            _repair_publication_table_block(block)
+            for block in section.get("blocks", []) or []
+        ]
     return payload
 
 
@@ -342,6 +386,132 @@ def _merge_figure_blocks(source: Dict[str, Any], target: Dict[str, Any]) -> None
         for block in source_section.get("blocks", []) or []:
             if str(block.get("type") or "").lower() in {"figure", "figures", "figure_grid"}:
                 target_section.setdefault("blocks", []).append(copy.deepcopy(block))
+
+
+def _plot_artifacts_from_metadata_path(metadata_path: Optional[str], model_root: Optional[str]) -> Dict[str, str]:
+    candidates = [Path(metadata_path).expanduser()] if metadata_path else []
+    if model_root:
+        candidates.append(Path(model_root).expanduser() / "metadata.json")
+    for candidate in candidates:
+        if not candidate.exists():
+            continue
+        metadata = json.loads(candidate.read_text(encoding="utf-8"))
+        plots = metadata.get("plot_artifacts") or metadata.get("artifacts", {}).get("plot_artifacts") or {}
+        if plots:
+            return {str(key): str(value) for key, value in plots.items()}
+    return {}
+
+
+def _resolve_plot_source(path: Any, model_root: Optional[str]) -> str:
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    source = Path(raw).expanduser()
+    if source.exists():
+        return str(source)
+    if model_root and not source.is_absolute():
+        candidate = Path(model_root).expanduser() / raw
+        if candidate.exists():
+            return str(candidate)
+    return raw
+
+
+def _plot_source_is_usable(path: Any, model_root: Optional[str]) -> bool:
+    resolved = _resolve_plot_source(path, model_root)
+    if not resolved:
+        return False
+    if resolved.startswith("figures/") or "://" in resolved:
+        return True
+    return Path(resolved).expanduser().exists()
+
+
+def _figure_split_role(*values: Any) -> Optional[str]:
+    text = " ".join(str(value or "").lower() for value in values)
+    if "scaffold" in text:
+        return "scaffold"
+    if "random" in text or "aleatoire" in text or "aléatoire" in text:
+        return "random"
+    return None
+
+
+def _publication_figure_candidates(payload: Dict[str, Any]) -> Dict[str, List[tuple[bool, str]]]:
+    candidates: Dict[str, List[tuple[bool, str]]] = {"random": [], "scaffold": []}
+    for section in payload.get("sections", []) or []:
+        for block in section.get("blocks", []) or []:
+            if str(block.get("type") or "").lower() not in {"figure", "figures", "figure_grid"}:
+                continue
+            for figure in block.get("items") or block.get("figures") or []:
+                path = figure.get("path") or figure.get("image_path") or figure.get("artifact_path")
+                role = _figure_split_role(path, figure.get("caption"), figure.get("name"))
+                if role and path:
+                    candidates[role].append(("_rmse" in str(path).lower(), str(path)))
+    return candidates
+
+
+def _strip_publication_figure_blocks(payload: Dict[str, Any]) -> None:
+    for section in payload.get("sections", []) or []:
+        section["blocks"] = [
+            block
+            for block in section.get("blocks", []) or []
+            if str(block.get("type") or "").lower() not in {"figure", "figures", "figure_grid"}
+        ]
+
+
+def _choose_publication_plot(candidates: List[tuple[bool, str]], model_root: Optional[str]) -> str:
+    for _preferred, path in sorted(candidates, key=lambda item: item[0], reverse=True):
+        if _plot_source_is_usable(path, model_root):
+            return _resolve_plot_source(path, model_root)
+    return ""
+
+
+def _auto_add_publication_parity_figures(
+    payload: Dict[str, Any],
+    *,
+    model_root: Optional[str] = None,
+    metadata_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    candidates = _publication_figure_candidates(payload)
+    _strip_publication_figure_blocks(payload)
+    metadata = payload.get("metadata") or {}
+    plot_artifacts = {
+        **_plot_artifacts_from_metadata_path(metadata_path, model_root),
+        **{str(key): str(value) for key, value in (metadata.get("plot_artifacts") or {}).items()},
+    }
+    for name, path in sorted(plot_artifacts.items()):
+        role = _figure_split_role(name, path)
+        if role and str(name).startswith("parity_plot_"):
+            candidates[role].append((str(name).endswith("_rmse"), path))
+
+    random_plot = _choose_publication_plot(candidates["random"], model_root)
+    scaffold_plot = _choose_publication_plot(candidates["scaffold"], model_root)
+    figures = [
+        {"path": random_plot, "caption": "Random split"},
+        {"path": scaffold_plot, "caption": "Scaffold split"},
+    ]
+    figures = [figure for figure in figures if figure["path"]]
+    if not figures:
+        return payload
+
+    results = next(
+        (
+            section
+            for section in payload.get("sections", []) or []
+            if _heading_key(section.get("title")) == "results"
+        ),
+        None,
+    )
+    if results is None:
+        results = add_section(payload, title="Results")
+    results.setdefault("blocks", []).append(
+        {
+            "type": "figure_grid",
+            "title": "Parity plots",
+            "caption": "Parity plots for the selected QSAR model.",
+            "label": "fig:parity-plots",
+            "items": figures,
+        }
+    )
+    return payload
 
 
 def _notebook_json(markdown: str, *, title: str) -> str:
@@ -1021,11 +1191,13 @@ class QSARReportingToolkit(Toolkit):
         if report_markdown:
             report_markdown = _sanitize_publication_markdown(report_markdown)
         if payload is not None:
-            payload = _sanitize_publication_payload(payload)
+            payload = _prepare_publication_payload(payload)
         if payload is None:
             if not report_markdown:
                 raise ValueError("payload or report_markdown is required")
-            payload = _markdown_to_payload(report_markdown, report_id=resolved_report_id)
+            payload = _prepare_publication_payload(
+                _markdown_to_payload(report_markdown, report_id=resolved_report_id)
+            )
         elif report_markdown:
             original_payload = payload
             rebuilt_payload = _markdown_to_payload(
@@ -1038,7 +1210,12 @@ class QSARReportingToolkit(Toolkit):
                 **(payload.get("metadata") or {}),
             }
             _merge_figure_blocks(original_payload, rebuilt_payload)
-            payload = rebuilt_payload
+            payload = _prepare_publication_payload(rebuilt_payload)
+        payload = _auto_add_publication_parity_figures(
+            payload,
+            model_root=model_root,
+            metadata_path=metadata_path,
+        )
         rel_dir = operation_rel_path(
             OutputOperation.REPORTS,
             "qsaria_publication",
@@ -1047,7 +1224,7 @@ class QSARReportingToolkit(Toolkit):
         )
         title = str(payload.get("title") or "QSARIA publication report")
         latex_payload, figure_files = _publication_figure_files(payload, report_dir=Path(S3.path(rel_dir)))
-        markdown = report_markdown or _payload_to_markdown(latex_payload)
+        markdown = _payload_to_markdown(latex_payload) if figure_files else (report_markdown or _payload_to_markdown(latex_payload))
         latex = render_report_payload_to_latex(latex_payload)
         notebook = _notebook_json(markdown, title=title)
         payload_json = json.dumps(latex_payload, indent=2, ensure_ascii=False) + "\n"
