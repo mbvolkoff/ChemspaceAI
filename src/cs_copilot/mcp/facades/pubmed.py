@@ -33,6 +33,8 @@ class PubmedSearchFacade:
         urls_output: Optional[str] = None,
         contact_email: Optional[str] = None,
         api_key: Optional[str] = None,
+        agent: Any | None = None,
+        session_state: dict[str, Any] | None = None,
     ) -> Any:
         """Search PubMed and fetch metadata for matching papers.
 
@@ -48,6 +50,8 @@ class PubmedSearchFacade:
             "urls_output": urls_output,
             "contact_email": contact_email,
             "api_key": api_key,
+            "agent": agent,
+            "session_state": session_state,
         }
         if query is not None:
             kwargs["query"] = query

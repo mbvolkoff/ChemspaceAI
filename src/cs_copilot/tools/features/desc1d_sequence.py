@@ -130,7 +130,9 @@ def detect_column(
 
 
 def detect_sequence_id_column(df: pd.DataFrame) -> str:
-    return detect_column(df, ["sequence-id", "sequence_id", "ID", "id"])
+    return detect_column(
+        df, ["sequence-id", "sequence_id", "structure-id", "structure_id", "ID", "id"]
+    )
 
 
 def detect_sequence_column(df: pd.DataFrame) -> str:
