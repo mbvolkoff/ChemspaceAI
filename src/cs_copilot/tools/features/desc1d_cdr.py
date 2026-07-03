@@ -29,7 +29,8 @@ def _import_abnumber(abnumber_path: str | None = None):
     except ModuleNotFoundError as exc:
         raise ModuleNotFoundError(
             "AbNumber is required for VHH CDR extraction. Install it with "
-            "`conda install -c bioconda abnumber` or provide a local AbNumber checkout path."
+            "`uv sync --extra desc1d`, `pip install abnumber`, or provide a local "
+            "AbNumber checkout path."
         ) from exc
     return Chain, ChainParseError, SUPPORTED_CDR_DEFINITIONS, SUPPORTED_SCHEMES
 

@@ -90,7 +90,7 @@ RUN if [ "$BASE_FLAVOR" = "arm64-dgx" ]; then \
 #   so it is never imported unless a retrosynthesis tool is invoked.
 # - amd64 and arm64-apple: install from PyPI.
 RUN if [ "$BASE_FLAVOR" = "arm64-dgx" ]; then \
-        uv sync --frozen --no-dev --no-install-project --extra prediction --extra hic \
+        uv sync --frozen --no-dev --no-install-project --extra prediction --extra hic --extra desc1d \
             --no-install-package torch \
             --no-install-package torchvision \
             --no-install-package torchaudio \
@@ -100,7 +100,7 @@ RUN if [ "$BASE_FLAVOR" = "arm64-dgx" ]; then \
             --no-install-package chytorch-synplan \
             --no-install-package chytorch-rxnmap-synplan; \
     else \
-        uv sync --frozen --no-dev --no-install-project --extra prediction --extra hic; \
+        uv sync --frozen --no-dev --no-install-project --extra prediction --extra hic --extra desc1d; \
     fi
 
 # Application source
@@ -108,7 +108,7 @@ COPY . .
 
 # Install the local cs_copilot package into the already-populated venv
 RUN if [ "$BASE_FLAVOR" = "arm64-dgx" ]; then \
-        uv sync --frozen --no-dev --extra prediction --extra hic \
+        uv sync --frozen --no-dev --extra prediction --extra hic --extra desc1d \
             --no-install-package torch \
             --no-install-package torchvision \
             --no-install-package torchaudio \
@@ -118,7 +118,7 @@ RUN if [ "$BASE_FLAVOR" = "arm64-dgx" ]; then \
             --no-install-package chytorch-synplan \
             --no-install-package chytorch-rxnmap-synplan; \
     else \
-        uv sync --frozen --no-dev --extra prediction --extra hic; \
+        uv sync --frozen --no-dev --extra prediction --extra hic --extra desc1d; \
     fi
 
 # Prisma / Node dependencies

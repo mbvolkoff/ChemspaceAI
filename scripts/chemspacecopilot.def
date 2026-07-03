@@ -54,6 +54,7 @@ From: nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
         --frozen \
         --no-install-project \
         --extra prediction \
+        --extra desc1d \
         --project /opt/build
 
     uv pip install --python /opt/venv/bin/python \
