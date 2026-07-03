@@ -115,6 +115,8 @@ class GTMToolkit(BaseDRToolkit):
         # Precomputed feature-matrix GTM tools (e.g. desc1d sequence descriptors)
         self.register(self.gtm_from_feature_matrix)
         self.register(self.save_feature_gtm_plot)
+        # One-call sequence -> descriptors -> GTM map (protein/VHH/antibody CSVs)
+        self.register(self.gtm_visualize_sequences)
 
         # Initialize data storage for chemotype analysis
         self._gtm_data = None
@@ -1757,3 +1759,115 @@ class GTMToolkit(BaseDRToolkit):
         return gtm_operations.render_feature_gtm_plot(
             self._gtm_data, title=plot_title, color_by=color_by, agent=agent
         )
+
+    def _default_sequence_color_by(self) -> Optional[str]:
+        """Pick an informative desc1d_ property to color a sequence map by default."""
+        if self._gtm_data is None or self._gtm_data.df is None:
+            return None
+        cols = [c for c in self._gtm_data.df.columns if str(c).startswith("desc1d_")]
+        for preferred in ("desc1d_sequence_length", "desc1d_length"):
+            if preferred in cols:
+                return preferred
+        return cols[0] if cols else None
+
+    def gtm_visualize_sequences(
+        self,
+        input_csv: str,
+        agent: Agent,
+        descriptor_type: str = "basic",
+        color_by: Optional[str] = None,
+        id_column: Optional[str] = None,
+        sequence_column: Optional[str] = None,
+        strategy: str = "low",
+        gtm_name: Optional[str] = None,
+    ) -> str:
+        """
+        Visualize protein / VHH / antibody amino-acid sequences on a GTM, in one call.
+
+        This is the entry point for "show / map / visualize these sequences on a
+        GTM" when the input is a CSV of amino-acid sequences (NOT SMILES). It reads
+        the sequences, computes 1D sequence descriptors, builds a GTM on them, and
+        saves a density map with the sequences projected and colored by a descriptor
+        property. The sequence and id columns are auto-detected (e.g. ``Sequence``,
+        ``sequence-id``), so no SMILES column is required. Do not use
+        ``gtm_optimization`` for sequence CSVs — it standardizes SMILES and will fail.
+
+        Args:
+            input_csv: CSV with amino-acid sequences (one row per sequence).
+            agent: Agent whose session_state stores the GTM and figure.
+            descriptor_type: Which sequence descriptors to use:
+                - ``"basic"``: whole-sequence physicochemistry (default; no extra deps).
+                - ``"cdr"``: AbNumber CDR extraction + CDR-aware physicochemistry.
+                - ``"isidaseq"``: ISIDASeq fragment descriptors (needs the ISIDASeq script).
+            color_by: Descriptor/metadata column to color points by. If omitted, an
+                informative ``desc1d_`` property (e.g. sequence length) is chosen.
+            id_column: Sequence id column (auto-detected if omitted).
+            sequence_column: Amino-acid sequence column (auto-detected if omitted).
+            strategy: GTM optimization effort — ``"low"``, ``"medium"``, or ``"high"``.
+            gtm_name: Optional session key / label for the trained GTM.
+
+        Returns:
+            Human-readable message with the feature-matrix path and the saved map paths.
+        """
+        from cs_copilot.tools.features import (
+            desc1d_basic_sequence_features,
+            desc1d_cdr_physchem_features,
+            desc1d_extract_abnumber_cdrs,
+            desc1d_isidaseq_features,
+        )
+
+        dt = (descriptor_type or "basic").strip().lower()
+        # Use explicit relative output keys and forward them (not the S3.path-formatted
+        # returns) so the desc1d -> GTM chain round-trips in both local and S3 modes
+        # without the session prefix being applied twice.
+        base_key = f"features/sequence_gtm/{dt}"
+        matrix_csv = f"{base_key}_matrix.csv"
+        if dt in ("basic", "physchem", "sequence"):
+            desc1d_basic_sequence_features(
+                input_csv,
+                output_csv=matrix_csv,
+                id_column=id_column,
+                sequence_column=sequence_column,
+            )
+        elif dt in ("cdr", "cdr_physchem"):
+            cdr_wide = f"{base_key}_cdr_wide.csv"
+            desc1d_extract_abnumber_cdrs(
+                input_csv,
+                output_wide_csv=cdr_wide,
+                output_long_csv=f"{base_key}_cdr_long.csv",
+                id_column=id_column,
+                sequence_column=sequence_column,
+            )
+            desc1d_cdr_physchem_features(cdr_wide, output_csv=matrix_csv)
+        elif dt in ("isidaseq", "isida"):
+            desc1d_isidaseq_features(
+                input_csv,
+                output_csv=matrix_csv,
+                id_column=id_column,
+                sequence_column=sequence_column,
+            )
+        else:
+            raise GTMError(
+                f"Unknown descriptor_type {descriptor_type!r}. "
+                "Use 'basic', 'cdr', or 'isidaseq'."
+            )
+
+        gtm_name = gtm_name or f"seq_gtm_{dt}"
+        train_msg = self.gtm_from_feature_matrix(
+            matrix_csv,
+            f"{gtm_name}_dataset",
+            gtm_name,
+            agent,
+            id_column="sequence_id",
+            sequence_column="sequence",
+            strategy=strategy,
+        )
+        if color_by is None:
+            color_by = self._default_sequence_color_by()
+        plot_msg = self.save_feature_gtm_plot(
+            agent,
+            gtm_name=gtm_name,
+            color_by=color_by,
+            title=f"{dt} sequence GTM",
+        )
+        return f"Sequence GTM ({dt}) from `{matrix_csv}`.\n{train_msg}\n{plot_msg}"

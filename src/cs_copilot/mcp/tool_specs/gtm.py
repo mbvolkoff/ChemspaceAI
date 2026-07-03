@@ -158,6 +158,14 @@ _METHODS = [
         "feature-matrix GTM, optionally colored by a descriptor/metadata column.",
         False,
     ),
+    (
+        "gtm_visualize_sequences",
+        "gtm_visualize_sequences",
+        "One call: read protein/VHH/antibody amino-acid sequences from a CSV, compute "
+        "desc1d descriptors, build a GTM and save a density map (no SMILES required; "
+        "sequence/id columns auto-detected).",
+        False,
+    ),
 ]
 
 SPECS: List[ToolSpec] = [

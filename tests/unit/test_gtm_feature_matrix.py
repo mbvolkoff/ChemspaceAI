@@ -154,6 +154,85 @@ def test_save_feature_gtm_plot_requires_trained_gtm():
         toolkit.save_feature_gtm_plot(SimpleNamespace(session_state={}))
 
 
+# ---------------------------------------------------------------------------
+# GTMToolkit.gtm_visualize_sequences (one-call entry point)
+# ---------------------------------------------------------------------------
+
+
+def _patch_seq_pipeline(monkeypatch):
+    """Stub the desc1d featurizers and the heavy GTM/plot steps; record calls."""
+    import cs_copilot.tools.features as features
+
+    calls = {}
+
+    def rec(name):
+        def _fn(*args, **kwargs):
+            calls[name] = {"args": args, "kwargs": kwargs}
+            return {
+                "output_csv": kwargs.get("output_csv"),
+                "output_wide_csv": kwargs.get("output_wide_csv"),
+            }
+
+        return _fn
+
+    for fn in (
+        "desc1d_basic_sequence_features",
+        "desc1d_extract_abnumber_cdrs",
+        "desc1d_cdr_physchem_features",
+        "desc1d_isidaseq_features",
+    ):
+        monkeypatch.setattr(features, fn, rec(fn))
+    return calls
+
+
+def test_gtm_visualize_sequences_basic_chains_with_relative_keys(monkeypatch):
+    calls = _patch_seq_pipeline(monkeypatch)
+    toolkit = GTMToolkit()
+    seen = {}
+    monkeypatch.setattr(
+        toolkit,
+        "gtm_from_feature_matrix",
+        lambda matrix, ds, name, agent, **kw: seen.update(matrix=matrix, name=name) or "trained",
+    )
+    monkeypatch.setattr(
+        toolkit, "save_feature_gtm_plot", lambda agent, **kw: seen.update(plot=kw) or "plotted"
+    )
+    monkeypatch.setattr(toolkit, "_default_sequence_color_by", lambda: "desc1d_sequence_length")
+
+    msg = toolkit.gtm_visualize_sequences("in.csv", SimpleNamespace(session_state={}))
+
+    # The featurizer is told to write a relative key, and that same key is forwarded
+    # to the GTM step (no S3.path double-scoping).
+    assert calls["desc1d_basic_sequence_features"]["kwargs"]["output_csv"] == seen["matrix"]
+    assert seen["matrix"] == "features/sequence_gtm/basic_matrix.csv"
+    assert seen["plot"]["color_by"] == "desc1d_sequence_length"
+    assert "basic" in msg
+
+
+def test_gtm_visualize_sequences_cdr_extracts_then_featurizes(monkeypatch):
+    calls = _patch_seq_pipeline(monkeypatch)
+    toolkit = GTMToolkit()
+    monkeypatch.setattr(toolkit, "gtm_from_feature_matrix", lambda *a, **k: "trained")
+    monkeypatch.setattr(toolkit, "save_feature_gtm_plot", lambda *a, **k: "plotted")
+
+    toolkit.gtm_visualize_sequences(
+        "in.csv", SimpleNamespace(session_state={}), descriptor_type="cdr"
+    )
+
+    cdr_wide = calls["desc1d_extract_abnumber_cdrs"]["kwargs"]["output_wide_csv"]
+    # The CDR physchem step reads the wide table produced by the extraction step.
+    assert calls["desc1d_cdr_physchem_features"]["args"][0] == cdr_wide
+
+
+def test_gtm_visualize_sequences_rejects_unknown_descriptor(monkeypatch):
+    _patch_seq_pipeline(monkeypatch)
+    toolkit = GTMToolkit()
+    with pytest.raises(GTMError, match="Unknown descriptor_type"):
+        toolkit.gtm_visualize_sequences(
+            "in.csv", SimpleNamespace(session_state={}), descriptor_type="bogus"
+        )
+
+
 def test_render_feature_gtm_plot_writes_artifacts(monkeypatch):
     import altair as alt
 

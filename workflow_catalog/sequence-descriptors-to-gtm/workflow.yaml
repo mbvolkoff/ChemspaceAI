@@ -16,14 +16,14 @@ keywords:
 preflight_tools:
   - skill_fetch
 required_tools:
+  - gtm_visualize_sequences
+optional_tools:
   - desc1d_basic_sequence_features
   - desc1d_extract_abnumber_cdrs
   - desc1d_cdr_physchem_features
+  - desc1d_isidaseq_features
   - gtm_from_feature_matrix
   - gtm_save_feature_plot
-optional_tools:
-  - desc1d_isidaseq_features
-  - desc1d_build_sequence_feature_matrix
 expected_artifacts:
   - desc1d_basic_sequence_features_csv
   - desc1d_cdr_physchem_features_csv

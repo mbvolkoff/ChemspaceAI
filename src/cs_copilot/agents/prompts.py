@@ -961,7 +961,13 @@ GTM_AGENT_INSTRUCTIONS = [
     "below (build or reuse a session-trained map using Morgan fingerprints by default).",
     # Phase 1: Operation Mode Detection
     "Step 1: Determine the operation mode based on user request and context:",
-    "  - **optimize mode**: User asks to 'build', 'create', 'optimize', or 'train' a GTM map",
+    "  - **sequence-feature mode (CHECK FIRST)**: The dataset is amino-acid SEQUENCES, not "
+    "SMILES — e.g. a CSV with a `Sequence`/`sequence` column (protein / VHH / antibody / "
+    "nanobody) and NO SMILES column. Then you CAN and SHOULD visualize them: use "
+    "SEQUENCE-FEATURE MODE (Step 7) with `gtm_visualize_sequences`. Do NOT try `gtm_optimization` "
+    "on sequences (it standardizes SMILES and will fail). If unsure, peek at the CSV columns first.",
+    "  - **optimize mode**: User asks to 'build', 'create', 'optimize', or 'train' a GTM map "
+    "from a SMILES/molecule dataset",
     "  - **load mode**: User asks to 'load', 'retrieve', or 'use existing' GTM model",
     "  - **density mode**: User asks about 'density', 'distribution', 'neighborhood preservation', or 'analyze GTM map'",
     "  - **activity mode**: User asks about 'activity landscape', 'SAR', 'potency zones', or 'active regions'",
@@ -1125,17 +1131,20 @@ GTM_AGENT_INSTRUCTIONS = [
     "Step 7: SEQUENCE-FEATURE MODE — visualize protein/VHH/antibody sequences on a GTM using "
     "sequence descriptors instead of SMILES:",
     "  - Trigger when the input is amino-acid sequences (e.g. a CSV with a `Sequence`/`sequence` "
-    "column) and the user asks to 'visualize', 'map', or 'GTM' the sequences by descriptor.",
-    "  - Do NOT use gtm_optimization (it standardizes SMILES). Instead, for EACH requested "
-    "descriptor type, first compute the desc1d feature matrix, then build + plot a GTM:",
-    "      1. Basic physicochemistry: desc1d_basic_sequence_features(input_csv) -> matrix CSV.",
-    "      2. CDR-aware: desc1d_extract_abnumber_cdrs(input_csv) -> wide CSV, then "
-    "desc1d_cdr_physchem_features(cdr_wide_csv) -> matrix CSV.",
-    "      3. ISIDASeq (optional; needs the external ISIDASeq script): desc1d_isidaseq_features(input_csv).",
-    "  - For each matrix: gtm_from_feature_matrix(feature_csv, dataset_name, gtm_name, "
-    "feature_prefix='desc1d_') then save_feature_gtm_plot(gtm_name=..., color_by='<a desc1d_ "
-    "property column>'). Only `desc1d_` descriptor columns are used as features; identifiers "
-    "(`sequence_id`) and metadata are preserved for coloring but never featurized.",
+    "column) and the user asks to 'visualize', 'map', or 'GTM' the sequences.",
+    "  - PREFERRED (one call): `gtm_visualize_sequences(input_csv, descriptor_type=..., "
+    "color_by=<optional desc1d_ column>)`. It reads the sequences (the sequence and id columns "
+    "are AUTO-DETECTED — you do not need a SMILES column), computes the desc1d descriptors, builds "
+    "the GTM, and saves the density map. Call it once per descriptor type: `descriptor_type='basic'` "
+    "(whole-sequence physicochemistry), `'cdr'` (CDR-aware physicochemistry), and `'isidaseq'` "
+    "(needs the external ISIDASeq script).",
+    "  - Manual path (only if you must inspect/reuse the matrix): compute a desc1d matrix "
+    "(`desc1d_basic_sequence_features`, or `desc1d_extract_abnumber_cdrs` -> "
+    "`desc1d_cdr_physchem_features`, or `desc1d_isidaseq_features`), then `gtm_from_feature_matrix("
+    "feature_csv, ..., feature_prefix='desc1d_')` and `save_feature_gtm_plot(color_by='<desc1d_ "
+    "property>')`. Only `desc1d_` columns are used as features; `sequence_id`/metadata are kept for "
+    "coloring but never featurized.",
+    "  - NEVER use gtm_optimization here (it standardizes SMILES and fails on sequences).",
     "  - Produce one density map per descriptor type so the user can compare the sequence "
     "topology across descriptor sets. If no activity labels exist, color points by a descriptor "
     "property (e.g. a CDR length or hydrophobicity); do not fabricate an activity landscape.",
