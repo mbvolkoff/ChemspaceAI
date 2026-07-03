@@ -28,7 +28,7 @@ class BlastSearchFacade:
 
     def blast_search_sequences(
         self,
-        input_csv: str,
+        input_csv: Optional[str] = None,
         id_column: Optional[str] = None,
         sequence_column: Optional[str] = None,
         output_csv: Optional[str] = None,
@@ -40,6 +40,8 @@ class BlastSearchFacade:
         max_workers: int = 3,
         workdir: Optional[str] = None,
         max_sequences: Optional[int] = None,
+        agent: Any | None = None,
+        session_state: dict[str, Any] | None = None,
     ) -> Any:
         """Search an input CSV of sequences against NCBI public databases via BLAST.
 
@@ -60,6 +62,8 @@ class BlastSearchFacade:
             max_workers=max_workers,
             workdir=workdir,
             max_sequences=max_sequences,
+            agent=agent,
+            session_state=session_state,
         )
 
 

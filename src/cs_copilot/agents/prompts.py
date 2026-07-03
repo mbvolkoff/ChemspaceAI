@@ -1365,9 +1365,11 @@ HIC_DATA_AGENT_INSTRUCTIONS = [
     "Its default query already targets VHH/nanobody HIC literature, so call it with no "
     "`query` override for a generic 'find HIC papers' request; pass an explicit `query` "
     "(PubMed E-utilities syntax) when the user gives their own search terms. This tool "
-    "does NOT write into the mined database or feed the pipeline automatically — it only "
+    "does NOT write into the mined database or feed the mining pipeline automatically — it "
     "returns a CSV of candidate papers (title/journal/date/authors/DOI/abstract/URL) for "
-    "the user to review.",
+    "the user to review. The CSV is published to shared session state "
+    "(`data_file_paths['pubmed_results_path']`) and returned under `file`, so the Research "
+    "agent can later ingest it into the RAG corpus without the path being re-typed.",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
 RESEARCH_AGENT_INSTRUCTIONS = [
@@ -1845,6 +1847,8 @@ BIOINFORMATICS_INSTRUCTIONS = [
     "  - Hand the returned `inference_csv` and `id_column='structure_id'` to model_inference, which runs `predict_from_csv(model_id=..., input_csv=<inference_csv>, smiles_column='structure_id')`.",
     "Step 5b (optional, independent of the QSAR pipeline): Online homology search.",
     "  - When the user asks whether sequences are novel or resemble known public sequences (not a QSAR feature-prep request), call `blast_search_sequences` on their sequence CSV to search NCBI (blastp/blastn) and return the hit table.",
+    "  - You may omit `input_csv` to reuse the sequence table this agent already produced this session (it falls back to the shared `data_file_paths['dataset_path']`); pass `input_csv` explicitly only for an out-of-band file.",
+    "  - The hit table is published to shared session state (`data_file_paths['blast_results_path']`) and returned under `file`, so the Report Generator can pick it up without you re-typing the path.",
     "  - This is a slow remote step (NCBI queueing can take minutes) with local XML caching per batch; do not retry by hand or invent hits while a batch is pending. Report `queries_with_no_hit` explicitly since those rows have `hit_id=None` rather than being dropped.",
     "Step 6: Return a compact bioinformatics handoff.",
     "  - Final answer should be a machine-like handoff for the QSAR agents, not a polished user report.",

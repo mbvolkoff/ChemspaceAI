@@ -241,6 +241,84 @@ def test_blast_search_sequences_end_to_end(tmp_path, monkeypatch):
     assert result["total_hits"] == 1
     assert result["queries_with_no_hit"] == 2
     assert output_csv.exists()
+    # Interop: the hit table is exposed for the UI download convention and
+    # published into shared session state for downstream agents.
+    assert result["file"] == str(output_csv)
+
+
+def test_blast_search_publishes_results_to_session_state(tmp_path, monkeypatch):
+    input_csv = tmp_path / "sequences.csv"
+    _SEQ_DF.to_csv(input_csv, index=False)
+
+    class _FakeHandle:
+        def __init__(self, text):
+            self._text = text
+
+        def read(self):
+            return self._text
+
+        def close(self):
+            pass
+
+    import Bio.Blast.NCBIWWW as ncbiwww  # noqa: N813
+
+    monkeypatch.setattr(
+        ncbiwww, "qblast", lambda *a, **k: _FakeHandle(_NO_HIT_XML)
+    )
+
+    session_state: dict = {}
+    toolkit = BlastSearchToolkit()
+    result = toolkit.blast_search_sequences(
+        input_csv=str(input_csv),
+        output_csv=str(tmp_path / "results.csv"),
+        batch_size=1,
+        max_workers=1,
+        workdir=str(tmp_path / "cache"),
+        session_state=session_state,
+    )
+
+    assert session_state["data_file_paths"]["blast_results_path"] == result["output_csv"]
+    datasets = session_state["session_objects"]["datasets"]
+    assert any(rec.get("kind") == "blast_hits" for rec in datasets.values())
+
+
+def test_blast_search_falls_back_to_session_state_input(tmp_path, monkeypatch):
+    seq_csv = tmp_path / "upstream_sequences.csv"
+    _SEQ_DF.to_csv(seq_csv, index=False)
+
+    class _FakeHandle:
+        def __init__(self, text):
+            self._text = text
+
+        def read(self):
+            return self._text
+
+        def close(self):
+            pass
+
+    import Bio.Blast.NCBIWWW as ncbiwww  # noqa: N813
+
+    monkeypatch.setattr(
+        ncbiwww, "qblast", lambda *a, **k: _FakeHandle(_NO_HIT_XML)
+    )
+
+    session_state = {"data_file_paths": {"dataset_path": str(seq_csv)}}
+    toolkit = BlastSearchToolkit()
+    # No input_csv passed: it must resolve from the upstream session-state table.
+    result = toolkit.blast_search_sequences(
+        output_csv=str(tmp_path / "results.csv"),
+        batch_size=1,
+        max_workers=1,
+        workdir=str(tmp_path / "cache"),
+        session_state=session_state,
+    )
+    assert result["rows_in"] == 3
+
+
+def test_blast_search_no_input_and_no_session_state_raises(tmp_path):
+    toolkit = BlastSearchToolkit()
+    with pytest.raises(BlastSearchError):
+        toolkit.blast_search_sequences(workdir=str(tmp_path / "cache"))
 
 
 def test_blast_search_sequences_missing_column_raises(tmp_path):

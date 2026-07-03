@@ -125,12 +125,14 @@ def test_search_pubmed_papers_end_to_end(tmp_path, monkeypatch):
     output_csv = tmp_path / "results.csv"
     urls_output = tmp_path / "results_urls.txt"
 
+    session_state: dict = {}
     toolkit = PubmedSearchToolkit()
     result = toolkit.search_pubmed_papers(
         output_csv=str(output_csv),
         save_urls_txt=True,
         urls_output=str(urls_output),
         contact_email="test@example.com",
+        session_state=session_state,
     )
 
     assert result["output_csv"] == str(output_csv)
@@ -140,6 +142,14 @@ def test_search_pubmed_papers_end_to_end(tmp_path, monkeypatch):
     assert result["fetched_count"] == 2
     assert output_csv.exists()
     assert urls_output.exists()
+
+    # Interop: results exposed for the UI download convention and published
+    # into shared session state for downstream agents.
+    assert result["file"] == str(output_csv)
+    assert session_state["data_file_paths"]["pubmed_results_path"] == str(output_csv)
+    assert session_state["data_file_paths"]["pubmed_urls_path"] == str(urls_output)
+    datasets = session_state["session_objects"]["datasets"]
+    assert any(rec.get("kind") == "pubmed_literature" for rec in datasets.values())
 
     saved = pd.read_csv(output_csv)
     assert len(saved) == 2

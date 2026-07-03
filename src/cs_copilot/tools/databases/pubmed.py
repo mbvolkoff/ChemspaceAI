@@ -23,6 +23,10 @@ import pandas as pd
 from agno.tools.toolkit import Toolkit
 
 from cs_copilot.storage import S3
+from cs_copilot.tools.io.session_memory import (
+    register_session_object,
+    update_state_targets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +153,8 @@ class PubmedSearchToolkit(Toolkit):
         urls_output: Optional[str] = None,
         contact_email: Optional[str] = None,
         api_key: Optional[str] = None,
+        agent: Optional[Any] = None,
+        session_state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Search PubMed and fetch metadata for matching papers.
 
@@ -169,10 +175,16 @@ class PubmedSearchToolkit(Toolkit):
             api_key: Optional NCBI API key, raising the rate limit from
                 3 req/sec to 10 req/sec. Falls back to the ``NCBI_API_KEY``
                 env var.
+            agent: Owning agent, auto-injected by Agno; used to publish the
+                results into shared session state for downstream agents.
+            session_state: Shared session state auto-injected by Agno.
 
         Returns:
             A dict with ``output_csv``, ``total_count`` (all PubMed matches),
-            ``fetched_count`` (rows actually retrieved), and timing info.
+            ``fetched_count`` (rows actually retrieved), and timing info. The
+            ``file`` key mirrors ``output_csv`` so the UI download convention
+            applies, and the result path is registered in session state under
+            ``data_file_paths["pubmed_results_path"]``.
         """
         started_at = time.monotonic()
         if max_results <= 0:
@@ -199,7 +211,32 @@ class PubmedSearchToolkit(Toolkit):
             resolved_urls_output = urls_output or resolved_output.rsplit(".", 1)[0] + "_urls.txt"
             urls_path = _write_text(urls, resolved_urls_output)
 
+        # Publish the results into shared session state so downstream agents
+        # (e.g. Research/RAG ingestion) can discover them without the path
+        # being copied by hand, matching the ChEMBL/HIC toolkits.
+        for state in update_state_targets(agent, session_state):
+            state.setdefault("data_file_paths", {})
+            state["data_file_paths"]["pubmed_results_path"] = output_path
+            if urls_path:
+                state["data_file_paths"]["pubmed_urls_path"] = urls_path
+            register_session_object(
+                state,
+                "dataset",
+                {
+                    "dataset_path": output_path,
+                    "urls_path": urls_path,
+                    "query": query,
+                    "total_count": total_count,
+                    "fetched_count": int(len(results)),
+                    "kind": "pubmed_literature",
+                },
+                label="PubMed literature results",
+                source_agent="hic_data_agent",
+                source_tool="search_pubmed_papers",
+            )
+
         return {
+            "file": output_path,
             "output_csv": output_path,
             "urls_output": urls_path,
             "query": query,

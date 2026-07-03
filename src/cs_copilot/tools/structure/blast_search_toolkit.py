@@ -29,6 +29,10 @@ from cs_copilot.tools.features.desc1d_sequence import (
     detect_sequence_id_column,
     normalize_sequence,
 )
+from cs_copilot.tools.io.session_memory import (
+    register_session_object,
+    update_state_targets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -243,9 +247,31 @@ class BlastSearchToolkit(Toolkit):
         super().__init__("blast_search")
         self.register(self.blast_search_sequences)
 
+    @staticmethod
+    def _resolve_input_csv(
+        input_csv: Optional[str],
+        agent: Optional[Any],
+        session_state: Optional[Dict[str, Any]],
+    ) -> str:
+        """Return an explicit input CSV, or fall back to the sequence table the
+        upstream bioinformatics step published in shared session state."""
+        if input_csv:
+            return input_csv
+        for state in update_state_targets(agent, session_state):
+            paths = state.get("data_file_paths") or {}
+            fallback = paths.get("dataset_path") or paths.get("clean_dataset_path")
+            if fallback:
+                logger.info("BLAST: using session-state sequence table %s", fallback)
+                return fallback
+        raise BlastSearchError(
+            "No input_csv provided and no upstream sequence table found in "
+            "session state (data_file_paths['dataset_path']). Pass input_csv "
+            "explicitly."
+        )
+
     def blast_search_sequences(
         self,
-        input_csv: str,
+        input_csv: Optional[str] = None,
         id_column: Optional[str] = None,
         sequence_column: Optional[str] = None,
         output_csv: Optional[str] = None,
@@ -257,12 +283,16 @@ class BlastSearchToolkit(Toolkit):
         max_workers: int = DEFAULT_MAX_WORKERS,
         workdir: Optional[str] = None,
         max_sequences: Optional[int] = None,
+        agent: Optional[Any] = None,
+        session_state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Search an input CSV of sequences against NCBI public databases via BLAST.
 
         Args:
             input_csv: Path (local or S3) to a CSV with an id column and a
-                sequence column.
+                sequence column. When omitted, falls back to the sequence
+                table the upstream bioinformatics step published in shared
+                session state (``data_file_paths["dataset_path"]``).
             id_column: Column with a unique sequence identifier; auto-detected
                 (``ID``, ``sequence_id``, ...) when omitted.
             sequence_column: Column with the amino-acid/nucleotide sequence;
@@ -281,13 +311,20 @@ class BlastSearchToolkit(Toolkit):
                 not S3); re-running skips batches whose XML is already
                 cached.
             max_sequences: Optional cap on how many input rows to search.
+            agent: Owning agent, auto-injected by Agno; used to publish the
+                hit table into shared session state for downstream agents.
+            session_state: Shared session state auto-injected by Agno.
 
         Returns:
             A dict with ``output_csv``, query/hit counts, and batch-cache
             stats. Queries with no hit have ``hit_id=None`` rows in the
-            output table rather than being dropped.
+            output table rather than being dropped. The ``file`` key mirrors
+            ``output_csv`` so the UI download convention applies, and the hit
+            table is registered in session state under
+            ``data_file_paths["blast_results_path"]``.
         """
         started_at = time.monotonic()
+        input_csv = self._resolve_input_csv(input_csv, agent, session_state)
         df = _read_csv(input_csv)
         if max_sequences is not None:
             df = df.head(int(max_sequences))
@@ -328,7 +365,31 @@ class BlastSearchToolkit(Toolkit):
         no_hit_queries = int(results["hit_id"].isna().sum()) if not results.empty else 0
         total_hits = int(len(results) - no_hit_queries)
 
+        # Publish the hit table into shared session state so downstream agents
+        # can discover it without the path being copied by hand, matching the
+        # ChEMBL/HIC toolkits' convention.
+        for state in update_state_targets(agent, session_state):
+            state.setdefault("data_file_paths", {})
+            state["data_file_paths"]["blast_results_path"] = output_path
+            register_session_object(
+                state,
+                "dataset",
+                {
+                    "dataset_path": output_path,
+                    "input_csv": input_csv,
+                    "program": program,
+                    "database": database,
+                    "total_hits": total_hits,
+                    "queries_with_no_hit": no_hit_queries,
+                    "kind": "blast_hits",
+                },
+                label="BLAST homology hits",
+                source_agent="bioinformatics",
+                source_tool="blast_search_sequences",
+            )
+
         return {
+            "file": output_path,
             "output_csv": output_path,
             "program": program,
             "database": database,
