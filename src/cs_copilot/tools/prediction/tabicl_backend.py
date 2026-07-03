@@ -206,6 +206,7 @@ class TabICLBackend(PredictionBackend):
             "heartbeat_label",
             "heartbeat_run_index",
             "heartbeat_total_runs",
+            "final_refit",
         }
         dropped = sorted(key for key in raw if key not in allowed)
         sanitized = {key: value for key, value in raw.items() if key in allowed}
@@ -418,6 +419,7 @@ class TabICLBackend(PredictionBackend):
         random_state = int(sanitized_args.get("random_state", 42))
         split_type = str(sanitized_args.get("split_type", "random"))
         validation_protocol = str(sanitized_args.get("validation_protocol", "standard_qsar"))
+        final_refit = bool(sanitized_args.get("final_refit", False))
         started_at = project_now()
 
         with S3.open(train_csv, "r") as fh:
@@ -441,7 +443,19 @@ class TabICLBackend(PredictionBackend):
                 )
             )
 
-        if split_payload is None:
+        if final_refit:
+            split_payload = [
+                {
+                    "train": list(range(len(working))),
+                    "metadata": {
+                        "split_type": "final_refit",
+                        "split_counts": {"train": int(len(working))},
+                        "has_validation": False,
+                        "final_refit": True,
+                    },
+                }
+            ]
+        elif split_payload is None:
             split_payload = build_tabular_split_payload(
                 df=working,
                 split_type=split_type,
@@ -463,9 +477,9 @@ class TabICLBackend(PredictionBackend):
         train_indices = [int(idx) for idx in (split_map.get("train") or [])]
         val_indices = [int(idx) for idx in (split_map.get("val") or [])]
         test_indices = [int(idx) for idx in (split_map.get("test") or [])]
-        if not train_indices or not val_indices or not test_indices:
+        if not train_indices or (not final_refit and not test_indices):
             raise InvalidPredictionInputError(
-                "TabICL split payload must provide non-empty train/val/test indices."
+                "TabICL split payload must provide non-empty train/test indices."
             )
         train_df = working.iloc[train_indices].reset_index(drop=True)
         val_df = working.iloc[val_indices].reset_index(drop=True)
@@ -479,12 +493,11 @@ class TabICLBackend(PredictionBackend):
         # IndexError from ensemble_generator_.transform(). Drop such columns up
         # front so the mask path is never triggered and the train/val/test feature
         # spaces stay identical and non-empty.
+        frames_to_check = [frame for frame in (train_df, val_df, test_df) if not frame.empty]
         empty_feature_columns = [
             column
             for column in feature_columns
-            if train_df[column].isna().all()
-            or val_df[column].isna().all()
-            or test_df[column].isna().all()
+            if any(frame[column].isna().all() for frame in frames_to_check)
         ]
         if empty_feature_columns:
             logger.warning(
@@ -503,8 +516,8 @@ class TabICLBackend(PredictionBackend):
 
         X_train = train_df[feature_columns].copy()
         y_train = train_df[target_column].astype(float).copy()
-        X_test = test_df[feature_columns].copy()
-        y_test = test_df[target_column].astype(float).copy()
+        X_test = test_df[feature_columns].copy() if not test_df.empty else None
+        y_test = test_df[target_column].astype(float).copy() if not test_df.empty else None
 
         TabICLRegressor = self._import_tabicl_regressor()
         model_path_arg = str(checkpoint_cfg["checkpoint_path"])
@@ -602,7 +615,11 @@ class TabICLBackend(PredictionBackend):
             heartbeat_thread.start()
         try:
             estimator.fit(X_train, y_train)
-            y_pred = pd.Series(estimator.predict(X_test), index=X_test.index, dtype=float)
+            y_pred = (
+                pd.Series(estimator.predict(X_test), index=X_test.index, dtype=float)
+                if X_test is not None
+                else None
+            )
         except Exception as exc:
             raise PredictionExecutionError(f"TabICL training failed: {exc}") from exc
         finally:
@@ -636,28 +653,32 @@ class TabICLBackend(PredictionBackend):
             with model_artifact_path.open("wb") as fh:
                 pickle.dump(estimator, fh)
 
-        predictions_df = pd.DataFrame(
-            {
-                **(
-                    {
-                        column: test_df[column].reset_index(drop=True)
-                        for column in id_columns
-                        if column in test_df.columns
-                    }
-                ),
-                f"{target_column}_true": y_test.reset_index(drop=True),
-                target_column: y_pred.reset_index(drop=True),
-                "y_true": y_test.reset_index(drop=True),
-                "y_pred": y_pred.reset_index(drop=True),
-            }
-        )
-        with S3.open(str(test_predictions_path), "w") as fh:
-            predictions_df.to_csv(fh, index=False)
-
-        metrics = self._compute_regression_metrics(
-            predictions_df["y_true"].astype(float),
-            predictions_df["y_pred"].astype(float),
-        )
+        if y_pred is not None and y_test is not None:
+            predictions_df = pd.DataFrame(
+                {
+                    **(
+                        {
+                            column: test_df[column].reset_index(drop=True)
+                            for column in id_columns
+                            if column in test_df.columns
+                        }
+                    ),
+                    f"{target_column}_true": y_test.reset_index(drop=True),
+                    target_column: y_pred.reset_index(drop=True),
+                    "y_true": y_test.reset_index(drop=True),
+                    "y_pred": y_pred.reset_index(drop=True),
+                }
+            )
+            with S3.open(str(test_predictions_path), "w") as fh:
+                predictions_df.to_csv(fh, index=False)
+            metrics = self._compute_regression_metrics(
+                predictions_df["y_true"].astype(float),
+                predictions_df["y_pred"].astype(float),
+            )
+        else:
+            predictions_df = None
+            test_predictions_path = None
+            metrics = {}
 
         train_rows = int(len(train_df))
         val_rows = int(len(val_df))
@@ -682,10 +703,12 @@ class TabICLBackend(PredictionBackend):
             "checkpoint_present_after_run": checkpoint_path.exists(),
             "metrics": {"test": metrics},
             "model_artifact_path": str(model_artifact_path),
-            "test_predictions_path": str(test_predictions_path),
+            "test_predictions_path": str(test_predictions_path) if test_predictions_path else None,
             "config_path": str(config_path),
             "splits_path": str(splits_path),
             "output_dir": str(output_path),
+            "has_validation_split": bool(val_indices),
+            "final_refit": final_refit,
             "started_at": started_at.isoformat(),
         }
         config_payload = [
@@ -723,7 +746,8 @@ class TabICLBackend(PredictionBackend):
             "train_rows": train_rows,
             "val_rows": val_rows,
             "test_rows": test_rows,
-            "test_predictions_path": str(test_predictions_path),
+            "final_refit": final_refit,
+            "test_predictions_path": str(test_predictions_path) if test_predictions_path else None,
             "summary_path": str(summary_path),
             "canonical_summary_path": str(canonical_summary_path),
             "config_path": str(config_path),

@@ -35,13 +35,23 @@ def _validate_split_payload(
 ) -> Dict[str, int]:
     if not split_payload or not isinstance(split_payload[0], Mapping):
         raise InvalidPredictionInputError(
-            "Chemprop split payload must contain one train/val/test mapping."
+            "Chemprop split payload must contain one train/test or train/val/test mapping."
         )
     split_map = split_payload[0]
     counts: Dict[str, int] = {}
     seen: set[int] = set()
-    for split_name in ("train", "val", "test"):
+    if "test" not in split_map and "val" not in split_map and "validation" not in split_map:
+        split_names = ("train",)
+    else:
+        split_names = (
+            ("train", "val", "test")
+            if ("val" in split_map or "validation" in split_map)
+            else ("train", "test")
+        )
+    for split_name in split_names:
         raw_indices = split_map.get(split_name)
+        if split_name == "val" and raw_indices is None:
+            raw_indices = split_map.get("validation")
         if raw_indices is None:
             raise InvalidPredictionInputError(
                 f"Chemprop split payload is missing `{split_name}` indices."
@@ -116,6 +126,7 @@ def materialize_chemprop_inputs(
         {
             split_name: [int(index) for index in split_payload[0][split_name]]
             for split_name in ("train", "val", "test")
+            if split_name in split_payload[0]
         }
     ]
 
