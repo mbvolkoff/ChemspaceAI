@@ -24,6 +24,7 @@ from cs_copilot.tools import (
     ActivityCliffToolkit,
     AutoencoderToolkit,
     BenchmarkToolkit,
+    BlastSearchToolkit,
     ChemblToolkit,
     ChemicalSimilarityToolkit,
     DatasetCurationToolkit,
@@ -866,6 +867,9 @@ class BioinformaticsFactory(BaseAgentFactory):
                 # Visualize the desc1d feature tables this agent produces on a GTM
                 # map (gtm_from_feature_matrix + save_feature_gtm_plot).
                 GTMToolkit(),
+                # Optional homology search: any CSV of sequences vs public
+                # databases (NCBI qblast), independent of the QSAR feature paths.
+                BlastSearchToolkit(),
                 PointerPandasTools(),
             ],
             instructions=BIOINFORMATICS_INSTRUCTIONS,

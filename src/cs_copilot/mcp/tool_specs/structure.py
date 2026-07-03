@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
+from ..facades.blast_search import blast_search_facade
 from ..facades.structure_features import structure_feature_facade
 from ..facades.structure_prediction import structure_prediction_facade
 from ..facades.structure_qsar import structure_qsar_facade
@@ -85,6 +86,21 @@ SPECS: List[ToolSpec] = [
             "descriptors). Inference counterpart of prepare_structure_qsar_dataset; "
             "hand the returned inference_csv to predict_from_csv(model_id=..., "
             "input_csv=..., smiles_column='structure_id'). Slow remote folding step."
+        ),
+        read_only=False,
+        open_world=False,
+        run_in_worker_process=True,
+        worker_timeout_s=3600.0,
+    ),
+    ToolSpec(
+        mcp_name="blast_search_sequences",
+        toolkit_factory=blast_search_facade,
+        method="blast_search_sequences",
+        summary=(
+            "Search a CSV of sequences against NCBI public databases via online "
+            "BLAST (blastp/blastn). Batches are submitted concurrently and cached "
+            "locally as raw XML, so re-running skips completed batches. Slow "
+            "remote step; NCBI queueing can take minutes."
         ),
         read_only=False,
         open_world=False,

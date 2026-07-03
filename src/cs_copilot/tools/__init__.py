@@ -77,6 +77,7 @@ from .prediction import (
 )
 from .reporting import QSARReportingToolkit
 from .structure import (
+    BlastSearchToolkit,
     StructureFeatureToolkit,
     StructurePredictionToolkit,
     StructureQSARToolkit,
@@ -119,6 +120,7 @@ __all__ = [
     "StructurePredictionToolkit",
     "StructureFeatureToolkit",
     "StructureQSARToolkit",
+    "BlastSearchToolkit",
     # Visualization functions
     "save_gtm_plot",
     "save_gtm_landscape_plot",

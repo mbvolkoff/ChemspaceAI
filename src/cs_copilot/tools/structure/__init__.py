@@ -2,6 +2,7 @@
 # coding: utf-8
 """Structure prediction tools (sequence -> 3D structure via remote APIs)."""
 
+from .blast_search_toolkit import BlastSearchError, BlastSearchToolkit
 from .structure_feature_toolkit import (
     StructureFeatureError,
     StructureFeatures,
@@ -26,4 +27,6 @@ __all__ = [
     "StructureFeatures",
     "StructureQSARToolkit",
     "StructureQSARError",
+    "BlastSearchToolkit",
+    "BlastSearchError",
 ]
