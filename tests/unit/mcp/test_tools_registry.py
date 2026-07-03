@@ -144,6 +144,7 @@ def test_every_spec_has_discoverability_group():
         "structure",
         "workflow",
         "desc1d",
+        "pubmed",
     }
 
     groups = {spec.group for spec in all_specs()}

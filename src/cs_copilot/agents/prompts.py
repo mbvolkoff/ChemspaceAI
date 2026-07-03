@@ -1290,7 +1290,8 @@ HIC_DATA_AGENT_INSTRUCTIONS = [
     "list_processed_papers(status, chain_type, limit); "
     "trigger_hic_mining_run(limit, source_type, chain_type, wait, max_wait_seconds); "
     "get_hic_mining_job_status(job_id); "
-    "export_references(nanobody_name, plabdab_id, chain_type). "
+    "export_references(nanobody_name, plabdab_id, chain_type); "
+    "search_pubmed_papers(query, max_results, save_urls_txt, contact_email, api_key). "
     "This pipeline does NOT support filtering by target protein/antigen, binding affinity, "
     "developability score, or any other biophysical property — it mines HIC/purification "
     "measurements from PLAbDab-nano papers indiscriminately of target. NEVER ask the user "
@@ -1357,6 +1358,16 @@ HIC_DATA_AGENT_INSTRUCTIONS = [
     "Step 5: If any tool returns an `error` field (e.g. Postgres not configured), relay "
     "that error message to the user plainly rather than retrying silently or inventing "
     "an explanation.",
+    "Step 6: If the user wants to DISCOVER new literature by keyword rather than query the "
+    "already-mined PLAbDab-nano database (e.g. 'find papers on nanobody developability', "
+    "'search PubMed for VHH HIC papers'), use `search_pubmed_papers` instead of the tools "
+    "above — it searches PubMed directly and is independent of the mined pipeline/database. "
+    "Its default query already targets VHH/nanobody HIC literature, so call it with no "
+    "`query` override for a generic 'find HIC papers' request; pass an explicit `query` "
+    "(PubMed E-utilities syntax) when the user gives their own search terms. This tool "
+    "does NOT write into the mined database or feed the pipeline automatically — it only "
+    "returns a CSV of candidate papers (title/journal/date/authors/DOI/abstract/URL) for "
+    "the user to review.",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
 RESEARCH_AGENT_INSTRUCTIONS = [

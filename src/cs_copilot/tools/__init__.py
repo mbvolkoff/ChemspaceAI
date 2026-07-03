@@ -41,6 +41,7 @@ from .curation import DatasetCurationToolkit
 # ChEMBL toolkit now accessed via ChemblToolkit class
 from .databases.chembl import ChemblToolkit
 from .databases.hic_mining import HicDataToolkit
+from .databases.pubmed import PubmedSearchToolkit
 from .features import (
     Desc1DSequenceFeatureToolkit,
     MolecularFeatureToolkit,
@@ -116,6 +117,7 @@ __all__ = [
     "CatalogRecommendation",
     "ChemblToolkit",
     "HicDataToolkit",
+    "PubmedSearchToolkit",
     "RobustnessAnalysisToolkit",
     "StructurePredictionToolkit",
     "StructureFeatureToolkit",

@@ -38,6 +38,7 @@ from cs_copilot.tools import (
     PeptideDesignerToolkit,
     PointerPandasTools,
     PredictionInferenceToolkit,
+    PubmedSearchToolkit,
     QSARReportingToolkit,
     QSARTrainingToolkit,
     SessionMemoryToolkit,
@@ -421,6 +422,9 @@ class HicDataAgentFactory(BaseAgentFactory):
             """,
             tools=[
                 HicDataToolkit(),
+                # Literature discovery: find new candidate PubMed papers by
+                # keyword search, independent of the plabdab-seeded pipeline.
+                PubmedSearchToolkit(),
             ],
             instructions=HIC_DATA_AGENT_INSTRUCTIONS,
             session_state={

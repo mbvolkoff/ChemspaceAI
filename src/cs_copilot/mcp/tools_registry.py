@@ -21,6 +21,7 @@ from .tool_specs import (
     gtm,
     llm,
     pandas,
+    pubmed,
     reporting,
     robustness,
     session,
@@ -54,6 +55,7 @@ def iter_specs() -> Iterable[ToolSpec]:
     yield from _with_group(structure.SPECS, "structure")
     yield from _with_group(synplanner.SPECS, "synplanner")
     yield from _with_group(desc1d.SPECS, "desc1d")
+    yield from _with_group(pubmed.SPECS, "pubmed")
 
 
 def all_specs() -> List[ToolSpec]:
