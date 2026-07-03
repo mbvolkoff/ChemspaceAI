@@ -47,6 +47,42 @@ class RoutingResult:
 _PROJECTION_TERMS = ("gtm", "project", "projection", "map", "landscape")
 _PROJECTION_GATED_WORKFLOWS = ("candidate-design-to-gtm",)
 
+# A request that pairs a protein/antibody *sequence* signal with a GTM/visualization
+# signal must reach the sequence-descriptor GTM capability (GTM Agent) — not the
+# sequence *featurization* skill (QSAR feature prep) nor the SMILES GTM landscape.
+# This conjunction cannot be expressed by keyword scoring alone, so it is an explicit
+# gate. Peptide terms are deliberately excluded so antimicrobial-peptide GTM work
+# still routes to the Peptide Designer, and a SMILES/molecule signal stands the gate
+# down so ordinary (small-molecule) GTM routing applies.
+_SEQUENCE_GTM_WORKFLOW = "sequence-descriptors-to-gtm"
+_SEQUENCE_SIGNAL_TERMS = (
+    "vhh",
+    "nanobody",
+    "antibody",
+    "protein sequence",
+    "amino acid sequence",
+    "sequence",
+)
+_SEQUENCE_GTM_SIGNAL_TERMS = (
+    "gtm",
+    "chemical space",
+    "landscape",
+    "visualize",
+    "visualise",
+    "map",
+    "project",
+)
+_MOLECULE_SIGNAL_TERMS = (
+    "smiles",
+    "molecule",
+    "small molecule",
+    "compound",
+    "ligand",
+    "scaffold",
+)
+# Shadowing skills to drop from the bootstrap suggestion list when the gate fires.
+_SEQUENCE_GTM_SUPPRESSED_SKILLS = ("vhh-sequence-featurization", "gtm-activity-landscape")
+
 # Slug tokens too generic to signal relevance on their own (these caused the old
 # "for"-overlap mis-match in bootstrap).
 _SLUG_STOPWORDS = frozenset({"for", "to", "and", "the", "of", "a", "an", "on", "in"})
@@ -169,6 +205,22 @@ def _matches_any(text_lc: str, phrases: tuple[str, ...]) -> bool:
     return any(_phrase_in(text_lc, phrase) for phrase in phrases)
 
 
+def _is_sequence_gtm_request(text_lc: str) -> bool:
+    """True when the request is 'visualize protein/antibody sequences on a GTM'.
+
+    Requires both a sequence signal and a GTM/visualization signal, and no
+    SMILES/small-molecule signal (which would make it ordinary GTM work). Peptide
+    terms are intentionally absent from the sequence signal so peptide GTM work
+    keeps routing to the Peptide Designer.
+    """
+
+    if not text_lc or _matches_any(text_lc, _MOLECULE_SIGNAL_TERMS):
+        return False
+    return _matches_any(text_lc, _SEQUENCE_SIGNAL_TERMS) and _matches_any(
+        text_lc, _SEQUENCE_GTM_SIGNAL_TERMS
+    )
+
+
 def _dedupe(values) -> list[str]:
     return list(dict.fromkeys(value for value in values if value))
 
@@ -216,6 +268,17 @@ def _select_workflow(
     if not text_lc:
         return None, None
 
+    # Sequence + GTM/visualization intent overrides keyword scoring, which would
+    # otherwise pick the featurization-only or SMILES-GTM workflow.
+    if _is_sequence_gtm_request(text_lc):
+        try:
+            spec = get_workflow(_SEQUENCE_GTM_WORKFLOW)
+        except KeyError:
+            spec = None
+        if spec is not None:
+            tie_breaks.append(f"sequence+GTM intent -> {_SEQUENCE_GTM_WORKFLOW}")
+            return spec, None
+
     results = search_workflows(text, limit=1)
     if not results:
         return None, None
@@ -262,6 +325,14 @@ def _select_skills(
     # gate already framed the request.
     if not preflight_present and not slugs and text.strip():
         slugs.extend(spec.slug for spec in search_skills(text, limit=2))
+
+    # When the request is sequence + GTM visualization, keep only the
+    # sequence-descriptor GTM skill: drop the featurization-only and SMILES-GTM
+    # skills that keyword scoring would otherwise surface.
+    if _is_sequence_gtm_request(text_lc):
+        slugs = [slug for slug in slugs if slug not in _SEQUENCE_GTM_SUPPRESSED_SKILLS]
+        if _SEQUENCE_GTM_WORKFLOW not in slugs:
+            slugs.insert(0, _SEQUENCE_GTM_WORKFLOW)
 
     return _dedupe(slugs)
 

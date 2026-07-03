@@ -589,6 +589,11 @@ class GTMAgentFactory(BaseAgentFactory):
             - **Density**: Analyze compound distributions and neighborhood preservation on GTM maps
             - **Activity**: Create activity-density landscapes for structure-activity relationship (SAR) exploration
             - **Project**: Map external datasets onto existing GTM maps for comparative analysis
+            - **Sequence maps**: Visualize protein / VHH / antibody amino-acid sequences on a GTM
+              using 1D sequence descriptors (desc1d: physicochemistry, CDR-aware, ISIDASeq) instead
+              of SMILES, via gtm_from_feature_matrix + save_feature_gtm_plot. This is the home for
+              "visualize/map these (antibody) sequences on a GTM" requests. (Peptide WAE latent-space
+              GTM stays with the Peptide Designer.)
 
             Key Features:
             - Smart caching: Automatically reuses loaded GTM models across operations within the same session

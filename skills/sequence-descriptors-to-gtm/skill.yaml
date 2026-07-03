@@ -8,11 +8,11 @@ tags:
   - gtm
   - visualization
 keywords:
-  - VHH GTM
+  - vhh
+  - nanobody
+  - antibody
+  - sequence gtm
   - sequence chemical space
-  - descriptor map
-  - nanobody landscape
-  - sequence GTM
 required_tools:
   - desc1d_basic_sequence_features
   - desc1d_extract_abnumber_cdrs

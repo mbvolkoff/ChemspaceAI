@@ -1117,7 +1117,10 @@ GTM_AGENT_INSTRUCTIONS = [
     "  - When user mentions 'peptide GTM', 'latent space GTM', or 'WAE GTM', delegate to the Peptide Designer agent",
     "  - The Peptide Designer agent has GTM tools and handles the full peptide+GTM workflow",
     "  - For SMILES-based GTM: use standard descriptor workflow (this agent)",
-    "  - For peptide latent-space GTM: route to Peptide Designer agent",
+    "  - For peptide latent-space (WAE) GTM: route to Peptide Designer agent",
+    "  - For protein / VHH / antibody amino-acid SEQUENCE visualization on a GTM (desc1d "
+    "descriptors, not SMILES and not WAE latent vectors): handle it HERE with SEQUENCE-FEATURE "
+    "MODE (Step 7). Do NOT route these to the Peptide Designer.",
     # Phase 7: Sequence-descriptor GTM (protein / VHH sequences, no SMILES)
     "Step 7: SEQUENCE-FEATURE MODE — visualize protein/VHH/antibody sequences on a GTM using "
     "sequence descriptors instead of SMILES:",
