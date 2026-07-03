@@ -4191,6 +4191,245 @@ def populate_gtm_data_from_latent_vectors(
     return data
 
 
+# ---------------------------------------------------------------------------
+# Precomputed feature-matrix GTM (descriptor-agnostic; e.g. desc1d sequences)
+# ---------------------------------------------------------------------------
+
+# The 1D sequence descriptor namespace produced by ``Desc1DSequenceFeatureToolkit``.
+FEATURE_MATRIX_PREFIX = "desc1d_"
+
+# Identifier / metadata columns that must never be treated as descriptors when a
+# feature matrix is fed to a matrix-based GTM (mirrors the desc1d toolkit's own
+# non-descriptor set so the numeric ``sequence_id`` is not used as a feature).
+_NON_FEATURE_COLUMNS = frozenset(
+    col.lower()
+    for col in {
+        "sequence_id",
+        "sequence",
+        "structure_id",
+        "invalid_aa_set",
+        "dataset",
+        SEQUENCE_COLUMN,
+        SMILES_COLUMN,
+    }
+)
+
+
+def _numeric_feature_fallback(df: pd.DataFrame) -> List[str]:
+    """Numeric columns minus known identifier/metadata columns."""
+    numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+    return [col for col in numeric_cols if str(col).lower() not in _NON_FEATURE_COLUMNS]
+
+
+def select_feature_columns(
+    df: pd.DataFrame,
+    *,
+    feature_prefix: Optional[str] = FEATURE_MATRIX_PREFIX,
+    feature_columns: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """Resolve the descriptor columns of a precomputed feature matrix.
+
+    Priority:
+      1. Explicit ``feature_columns`` (validated against the frame).
+      2. All columns starting with ``feature_prefix`` (e.g. ``desc1d_``).
+      3. Fallback: numeric columns minus known identifier/metadata columns.
+
+    This exists because matrix/latent GTM training must not treat numeric
+    identifier columns (e.g. ``sequence_id``) as descriptors — the reason a plain
+    ``select_dtypes(number)`` is unsafe for these feature tables.
+    """
+    if feature_columns:
+        missing = [col for col in feature_columns if col not in df.columns]
+        if missing:
+            raise ValueError(
+                f"feature_columns not found in matrix: {missing}. "
+                f"Available columns: {list(df.columns)}"
+            )
+        selected = list(feature_columns)
+    elif feature_prefix:
+        selected = [col for col in df.columns if str(col).startswith(feature_prefix)]
+        if not selected:
+            # Prefix requested but nothing matched — fall back to numeric-minus-metadata.
+            selected = _numeric_feature_fallback(df)
+    else:
+        selected = _numeric_feature_fallback(df)
+
+    # A descriptor matrix must be fully numeric; drop any non-numeric selection.
+    numeric = df[selected].select_dtypes(include=[np.number]).columns.tolist()
+    if not numeric:
+        raise ValueError(
+            "No numeric feature columns selected. Provide feature_columns or a "
+            f"feature_prefix present in the matrix. Available columns: {list(df.columns)}"
+        )
+    return numeric
+
+
+def clean_feature_matrix(
+    df: pd.DataFrame, feature_columns: Sequence[str]
+) -> tuple[np.ndarray, List[str], int]:
+    """Turn selected descriptor columns into a GTM-ready numeric matrix.
+
+    Real descriptor tables (e.g. desc1d) contain columns that break the GTM's
+    ``StandardScaler``/PCA initialization: all-NaN columns, constant (zero-variance)
+    columns — which scale to NaN — and stray missing values. This drops the
+    unusable columns and mean-imputes any residual NaNs so every sequence (row) is
+    preserved for visualization.
+
+    Returns ``(X, kept_columns, n_imputed)``.
+    """
+    frame = df[list(feature_columns)].apply(pd.to_numeric, errors="coerce")
+    # Drop all-NaN and constant columns (constant -> divide-by-zero under scaling).
+    frame = frame.dropna(axis=1, how="all")
+    keep = [col for col in frame.columns if frame[col].nunique(dropna=True) > 1]
+    frame = frame[keep]
+    if frame.shape[1] == 0:
+        raise ValueError("No usable descriptor columns after cleaning (all empty or constant).")
+    n_imputed = int(frame.isna().to_numpy().sum())
+    if n_imputed:
+        frame = frame.fillna(frame.mean(numeric_only=True))
+    frame = frame.dropna(axis=1, how="all")  # guard: columns whose mean was NaN
+    X = frame.to_numpy(dtype=np.float64)
+    return X, list(frame.columns), n_imputed
+
+
+def _feature_plot_slug(value: str) -> str:
+    """Filesystem-safe slug for a plot title (regex-free)."""
+    slug = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in str(value)).strip("_")
+    return slug or "feature_gtm"
+
+
+def _feature_plot_color_values(gtm_data: "GTMData", color_by: str) -> Optional[pd.Series]:
+    """Fetch the coloring column, positionally aligned to the projected points."""
+    if gtm_data.source_mols is not None and color_by in gtm_data.source_mols.columns:
+        return gtm_data.source_mols[color_by].reset_index(drop=True)
+    if gtm_data.df is not None and color_by in gtm_data.df.columns:
+        return gtm_data.df[color_by].reset_index(drop=True)
+    logger.warning("color_by column '%s' not found in GTM data; skipping coloring", color_by)
+    return None
+
+
+def _build_feature_points_layer(
+    points_table: pd.DataFrame, num_nodes: int, color_by: str
+) -> alt.Chart:
+    """Altair point layer colored by an arbitrary property column.
+
+    Numeric properties use a continuous ``viridis`` colorbar; non-numeric use a
+    categorical scheme. Axis scaling matches ``altair_points_chart`` so the layer
+    overlays the density landscape correctly.
+    """
+    axis_len = int(np.sqrt(num_nodes)) if num_nodes > 0 else 1
+    if pd.api.types.is_numeric_dtype(points_table[color_by]):
+        color = alt.Color(
+            f"{color_by}:Q",
+            scale=alt.Scale(scheme="viridis"),
+            legend=alt.Legend(title=color_by),
+        )
+    else:
+        color = alt.Color(
+            f"{color_by}:N",
+            scale=alt.Scale(scheme="set1"),
+            legend=alt.Legend(title=color_by),
+        )
+    tooltip = [alt.Tooltip(color_by, title=color_by)]
+    if SEQUENCE_COLUMN in points_table.columns:
+        tooltip.insert(0, alt.Tooltip(SEQUENCE_COLUMN, title="Sequence"))
+    return (
+        alt.Chart(points_table)
+        .mark_circle(size=PROJECTED_POINTS_SIZE, opacity=PROJECTED_POINTS_OPACITY)
+        .encode(
+            x=alt.X("x:Q", title=None, axis=None, scale=alt.Scale(domain=[1, axis_len + 1])),
+            y=alt.Y(
+                "y:Q",
+                title=None,
+                axis=None,
+                scale=alt.Scale(domain=[1, axis_len + 1], reverse=True),
+            ),
+            color=color,
+            tooltip=tooltip,
+        )
+    )
+
+
+def render_feature_gtm_plot(
+    gtm_data: "GTMData",
+    *,
+    title: str,
+    color_by: Optional[str] = None,
+    agent: Optional[Agent] = None,
+    source_tool: str = "save_feature_gtm_plot",
+) -> str:
+    """Render a density landscape + projected points for a matrix-based GTM.
+
+    Unlike :func:`save_gtm_plot`, this does not recompute molecular descriptors
+    from SMILES: it consumes an already-populated :class:`GTMData` (from
+    :func:`populate_gtm_data_from_latent_vectors`), so it works for any
+    precomputed feature matrix — e.g. desc1d sequence descriptors. Points can be
+    colored by any column present in the source data (e.g. a ``desc1d_`` property).
+    """
+    if gtm_data is None or gtm_data.source is None or gtm_data.source_mols is None:
+        raise ValueError(
+            "No populated GTM data available. Train a matrix GTM first "
+            "(gtm_from_feature_matrix)."
+        )
+
+    density_chart = altair_discrete_density_landscape(gtm_data.source, title=title)
+    color_encoding = _altair_color_encoding_metadata(
+        density_chart, **_landscape_color_semantics("density")
+    )
+
+    points_table = gtm_data.source_mols.copy().reset_index(drop=True)
+    num_nodes = int(gtm_data.resps.shape[1]) if gtm_data.resps is not None else len(gtm_data.source)
+
+    color_column: Optional[str] = None
+    if color_by:
+        values = _feature_plot_color_values(gtm_data, color_by)
+        if values is not None:
+            points_table[color_by] = values.to_numpy()[: len(points_table)]
+            color_column = color_by
+
+    if color_column is not None:
+        points = _build_feature_points_layer(points_table, num_nodes, color_column)
+    else:
+        points = _build_projected_points_layer(points_table, num_nodes)
+
+    chart = alt.layer(density_chart, points).properties(
+        width=DEFAULT_CHART_WIDTH, height=DEFAULT_CHART_HEIGHT
+    )
+    chart = chart.configure_legend(
+        labelFontSize=DEFAULT_LEGEND_FONT_SIZE,
+        gradientVerticalMaxLength=DEFAULT_GRADIENT_MAX_LENGTH,
+        gradientThickness=DEFAULT_GRADIENT_THICKNESS,
+        tickCount=DEFAULT_TICK_COUNT,
+    )
+
+    slug = _feature_plot_slug(title)
+    s3_html = _chemical_space_artifact_path(
+        f"{slug}_feature_gtm{HTML_EXTENSION}", "gtm", "plots", "feature", agent=agent
+    )
+    s3_png = _chemical_space_artifact_path(
+        f"{slug}_feature_gtm{PNG_EXTENSION}", "gtm", "plots", "feature", agent=agent
+    )
+    _write_chart_outputs(chart, s3_html, s3_png)
+
+    metadata = _gtm_figure_metadata(
+        landscape_type="density",
+        renderer="altair",
+        title_subject=title,
+        html_path=S3.path(s3_html),
+        png_path=S3.path(s3_png),
+        png_written=True,
+        color_encoding=color_encoding,
+        projected_overlay=not points_table.empty,
+    )
+    _register_agent_figure(agent, metadata, source_tool=source_tool)
+
+    color_note = f" colored by `{color_column}`" if color_column else ""
+    return (
+        f"Feature GTM map saved to S3: `{S3.path(s3_html)}` and `{S3.path(s3_png)}`"
+        f"{color_note} ({len(points_table)} projected sequences)."
+    )
+
+
 def load_and_prepare_gtm_data(
     dataset: str,
     gtm_model: str,
@@ -4967,7 +5206,7 @@ def train_latent_gtm(
             reg_coeff=reg_coeff,
             device=device,
         )
-        gtm.fit(torch.from_numpy(X_scaled).to(torch.float64), n_iterations=200)
+        gtm.fit(torch.from_numpy(X_scaled).to(torch.float64))
         resps, _ = gtm.project(torch.from_numpy(X_scaled).to(torch.float64))
         score = shannon_entropy(resps.cpu().numpy())
 
@@ -5027,7 +5266,7 @@ def train_latent_gtm(
             reg_coeff=rc,
             device=device,
         )
-        gtm_trial.fit(torch.from_numpy(X_scaled).to(torch.float64), n_iterations=200)
+        gtm_trial.fit(torch.from_numpy(X_scaled).to(torch.float64))
         resps, _ = gtm_trial.project(torch.from_numpy(X_scaled).to(torch.float64))
         return shannon_entropy(resps.cpu().numpy())
 
@@ -5046,7 +5285,7 @@ def train_latent_gtm(
         reg_coeff=best["reg_coeff"],
         device=device,
     )
-    gtm.fit(torch.from_numpy(X_scaled).to(torch.float64), n_iterations=200)
+    gtm.fit(torch.from_numpy(X_scaled).to(torch.float64))
     resps, _ = gtm.project(torch.from_numpy(X_scaled).to(torch.float64))
     best_score = shannon_entropy(resps.cpu().numpy())
 

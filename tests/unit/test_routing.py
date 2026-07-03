@@ -144,3 +144,40 @@ def test_routing_domains_anchor_real_skills():
     for domain in routing_domains():
         assert domain["anchor_skill"] in skill_slugs
         assert domain["keywords"], f"{domain['anchor_skill']} has no keywords"
+
+
+# --- sequence-descriptor GTM visualization ---------------------------------
+
+
+def test_sequence_plus_gtm_routes_to_sequence_descriptor_gtm():
+    for text in (
+        "visualize these VHH sequences on a GTM",
+        "map my nanobody sequences in chemical space",
+        "build a GTM of these antibody sequences colored by CDR hydrophobicity",
+        "project my antibody sequences onto a GTM map",
+    ):
+        result = match_request(text)
+        assert _wf(result) == "sequence-descriptors-to-gtm", text
+        assert result.skills == ("sequence-descriptors-to-gtm",), text
+        # The featurization-only / SMILES-GTM skills are suppressed for this intent.
+        assert "vhh-sequence-featurization" not in result.skills
+        assert "gtm-activity-landscape" not in result.skills
+
+
+def test_peptide_gtm_does_not_hijack_sequence_route():
+    # Peptides keep going to the Peptide Designer, not the sequence-descriptor GTM.
+    result = match_request("generate antimicrobial peptides and show them on a GTM")
+    assert _wf(result) != "sequence-descriptors-to-gtm"
+    assert "peptide-design" in result.skills
+
+
+def test_smiles_gtm_does_not_trigger_sequence_route():
+    # A small-molecule GTM request must not divert to the sequence path.
+    result = match_request("build a GTM of my compounds and show the density map")
+    assert _wf(result) != "sequence-descriptors-to-gtm"
+
+
+def test_sequence_featurization_without_gtm_stays_featurization():
+    # No GTM/visualization signal -> plain featurization, not the GTM skill.
+    result = match_request("compute VHH sequence features for my antibodies")
+    assert _wf(result) == "vhh-sequence-featurization"
