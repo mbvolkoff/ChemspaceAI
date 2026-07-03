@@ -339,6 +339,95 @@ def _block_text(block: Dict[str, Any]) -> str:
     return ""
 
 
+def _is_markdown_table_separator(line: str) -> bool:
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    return bool(cells) and all(set(cell) <= {"-", ":"} and "-" in cell for cell in cells)
+
+
+def _is_markdown_table_row(line: str) -> bool:
+    stripped = line.strip()
+    return stripped.startswith("|") and stripped.endswith("|")
+
+
+def _split_markdown_table_row(line: str) -> List[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _plain_markdown_caption(line: str) -> str:
+    text = str(line or "").strip()
+    text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text)
+    text = re.sub(r"^\*\*([^*]+)\*\*\s*", r"\1 ", text).strip()
+    text = re.sub(r"^\*([^*]+)\*\s*$", r"\1", text).strip()
+    return text
+
+
+def _looks_like_table_caption(line: str) -> bool:
+    return bool(
+        re.match(r"^(?:table|tableau)\s+\d+[.:]\s+", _plain_markdown_caption(line), re.I)
+    )
+
+
+def _flush_markdown_paragraph(section: Dict[str, Any], paragraph: List[str]) -> None:
+    text = "\n".join(paragraph).strip()
+    if text:
+        add_paragraph_block(section, title="", text=text)
+    paragraph.clear()
+
+
+def _add_markdown_report_blocks(section: Dict[str, Any], lines: List[str]) -> None:
+    paragraph: List[str] = []
+    cursor = 0
+    while cursor < len(lines):
+        line = lines[cursor]
+        if (
+            cursor + 1 < len(lines)
+            and _is_markdown_table_row(line)
+            and _is_markdown_table_separator(lines[cursor + 1])
+        ):
+            caption = ""
+            if paragraph:
+                last_non_empty = next(
+                    (i for i in range(len(paragraph) - 1, -1, -1) if paragraph[i].strip()),
+                    None,
+                )
+                if last_non_empty is not None and _looks_like_table_caption(
+                    paragraph[last_non_empty]
+                ):
+                    caption = _plain_markdown_caption(paragraph[last_non_empty])
+                    del paragraph[last_non_empty:]
+            _flush_markdown_paragraph(section, paragraph)
+
+            columns = _split_markdown_table_row(line)
+            rows: List[List[str]] = []
+            cursor += 2
+            while cursor < len(lines) and _is_markdown_table_row(lines[cursor]):
+                rows.append(_split_markdown_table_row(lines[cursor]))
+                cursor += 1
+
+            while cursor < len(lines) and not lines[cursor].strip():
+                cursor += 1
+            if not caption and cursor < len(lines) and _looks_like_table_caption(lines[cursor]):
+                caption = _plain_markdown_caption(lines[cursor])
+                cursor += 1
+
+            block = {
+                "type": "table",
+                "title": "",
+                "columns": columns,
+                "rows": rows,
+            }
+            if caption:
+                block["caption"] = caption
+                block["label"] = f"tab:{caption}"
+            section.setdefault("blocks", []).append(block)
+            continue
+
+        paragraph.append(line)
+        cursor += 1
+
+    _flush_markdown_paragraph(section, paragraph)
+
+
 def _markdown_to_payload(
     markdown: str, *, report_id: str, title: Optional[str] = None
 ) -> Dict[str, Any]:
@@ -361,7 +450,7 @@ def _markdown_to_payload(
         if not text:
             return
         section = add_section(payload, title=current_title)
-        add_paragraph_block(section, title="", text=text)
+        _add_markdown_report_blocks(section, current_lines)
 
     for line in markdown.splitlines():
         if line.startswith("# "):
