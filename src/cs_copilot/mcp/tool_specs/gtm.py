@@ -144,6 +144,20 @@ _METHODS = [
         "Build peptide-specific activity landscape views.",
         False,
     ),
+    (
+        "gtm_from_feature_matrix",
+        "gtm_from_feature_matrix",
+        "Build a GTM from a precomputed numeric feature matrix (e.g. desc1d sequence "
+        "descriptors), selecting descriptor columns by prefix.",
+        False,
+    ),
+    (
+        "gtm_save_feature_plot",
+        "save_feature_gtm_plot",
+        "Save a density map with projected sequence points for the current "
+        "feature-matrix GTM, optionally colored by a descriptor/metadata column.",
+        False,
+    ),
 ]
 
 SPECS: List[ToolSpec] = [

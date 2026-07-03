@@ -112,6 +112,9 @@ class GTMToolkit(BaseDRToolkit):
         self.register(self.train_gtm_on_latent_space)
         self.register(self.load_latent_data_on_gtm)
         self.register(self.create_peptide_activity_landscapes)
+        # Precomputed feature-matrix GTM tools (e.g. desc1d sequence descriptors)
+        self.register(self.gtm_from_feature_matrix)
+        self.register(self.save_feature_gtm_plot)
 
         # Initialize data storage for chemotype analysis
         self._gtm_data = None
@@ -1629,4 +1632,128 @@ class GTMToolkit(BaseDRToolkit):
             chart_width=chart_width,
             chart_height=chart_height,
             agent=agent,
+        )
+
+    def gtm_from_feature_matrix(
+        self,
+        feature_csv: str,
+        dataset_name: str,
+        gtm_name: str,
+        agent: Agent,
+        feature_prefix: str = "desc1d_",
+        feature_columns: Optional[List[str]] = None,
+        id_column: str = "sequence_id",
+        sequence_column: Optional[str] = None,
+        strategy: str = "low",
+    ) -> str:
+        """
+        Build a GTM directly from a precomputed numeric feature matrix.
+
+        Unlike ``gtm_optimization`` (which standardizes SMILES and computes
+        molecular descriptors), this trains a GTM on an existing descriptor matrix
+        — e.g. the ``desc1d_``-namespaced sequence descriptors produced by the
+        desc1d toolkit — so protein / VHH sequences can be visualized in GTM space
+        using any descriptor type. Identifier and metadata columns (``sequence_id``,
+        sequence text, ``dataset``, ...) are preserved for coloring but never used
+        as descriptors.
+
+        Args:
+            feature_csv: Path to the CSV feature matrix (one row per sequence).
+            dataset_name: session_state key under which the source DataFrame is stored.
+            gtm_name: session_state key under which the trained GTM model is stored.
+            agent: Agent whose session_state is updated.
+            feature_prefix: Column prefix identifying descriptor columns (default
+                ``"desc1d_"``). Ignored when ``feature_columns`` is provided.
+            feature_columns: Explicit descriptor column names. Overrides ``feature_prefix``.
+            id_column: Identifier column to keep as metadata (not used as a feature).
+            sequence_column: Column holding the amino-acid sequence (for point tooltips).
+                If ``None``, common names (``SEQUENCE``/``sequence``/``Sequence``) are tried.
+            strategy: GTM optimization effort — ``"low"``, ``"medium"``, or ``"high"``.
+
+        Returns:
+            Human-readable message with the entropy score and density-node count.
+        """
+        from cs_copilot.storage import S3
+
+        logger.info("Building feature GTM from: %s", feature_csv)
+        with S3.open(feature_csv, "r") as f:
+            df = pd.read_csv(f)
+
+        feature_cols = gtm_operations.select_feature_columns(
+            df, feature_prefix=feature_prefix, feature_columns=feature_columns
+        )
+        X, kept_cols, n_imputed = gtm_operations.clean_feature_matrix(df, feature_cols)
+        logger.info(
+            "Feature matrix: %d rows x %d descriptors (prefix=%r; %d dropped, %d values imputed)",
+            X.shape[0],
+            X.shape[1],
+            feature_prefix,
+            len(feature_cols) - len(kept_cols),
+            n_imputed,
+        )
+
+        gtm_model, scaler, best_score = gtm_operations.train_latent_gtm(X, strategy=strategy)
+
+        if agent.session_state is None:
+            agent.session_state = {}
+        agent.session_state[dataset_name] = df
+        agent.session_state[gtm_name] = gtm_model
+        agent.session_state[gtm_operations.SESSION_LATENT_GTM_MODEL_KEY] = gtm_model
+        agent.session_state[gtm_operations.SESSION_LATENT_GTM_SCALER_KEY] = scaler
+        gtm_operations.set_session_gtm_model(agent, gtm_model, f"{gtm_name}_feature.pkl.gz")
+
+        # Resolve a sequence column for point tooltips (explicit, then common names).
+        seq_col = sequence_column
+        if not seq_col:
+            for candidate in (gtm_operations.SEQUENCE_COLUMN, "sequence", "Sequence"):
+                if candidate in df.columns:
+                    seq_col = candidate
+                    break
+        sequences = df[seq_col].astype(str).tolist() if seq_col and seq_col in df.columns else None
+
+        self._gtm_data = gtm_operations.populate_gtm_data_from_latent_vectors(
+            X, gtm_model, scaler, sequences=sequences, source_df=df
+        )
+
+        return (
+            f"Feature GTM trained on {X.shape[0]} rows x {X.shape[1]} descriptors "
+            f"(prefix='{feature_prefix}'). Entropy: {best_score:.4f}. Stored as '{gtm_name}'. "
+            f"{len(self._gtm_data.source)} density nodes populated; plot it with "
+            f"save_feature_gtm_plot."
+        )
+
+    def save_feature_gtm_plot(
+        self,
+        agent: Agent,
+        gtm_name: Optional[str] = None,
+        color_by: Optional[str] = None,
+        title: Optional[str] = None,
+    ) -> str:
+        """
+        Save a density map (+ projected sequence points) for the current matrix GTM.
+
+        Requires a matrix GTM built via ``gtm_from_feature_matrix``. The map shows
+        GTM node density; projected sequences can be colored by any descriptor or
+        metadata column via ``color_by`` (e.g. a ``desc1d_`` property such as a CDR
+        length or a physicochemical value). Numeric properties get a continuous
+        colorbar; categorical ones a discrete palette.
+
+        Args:
+            agent: Agent whose session holds the current feature GTM data.
+            gtm_name: Optional label used only in the plot title / metadata.
+            color_by: Optional column name to color projected points by.
+            title: Optional plot title. Defaults to a generic sequence-GTM title.
+
+        Returns:
+            Human-readable message with the saved HTML and PNG artifact paths.
+        """
+        if self._gtm_data is None:
+            raise GTMError(
+                "No feature GTM available. Build one first with gtm_from_feature_matrix."
+            )
+        plot_title = title or (
+            f"Sequence feature GTM ({gtm_name})" if gtm_name else "Sequence feature GTM"
+        )
+        return gtm_operations.render_feature_gtm_plot(
+            self._gtm_data, title=plot_title, color_by=color_by, agent=agent
         )

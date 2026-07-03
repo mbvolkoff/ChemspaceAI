@@ -1118,6 +1118,24 @@ GTM_AGENT_INSTRUCTIONS = [
     "  - The Peptide Designer agent has GTM tools and handles the full peptide+GTM workflow",
     "  - For SMILES-based GTM: use standard descriptor workflow (this agent)",
     "  - For peptide latent-space GTM: route to Peptide Designer agent",
+    # Phase 7: Sequence-descriptor GTM (protein / VHH sequences, no SMILES)
+    "Step 7: SEQUENCE-FEATURE MODE — visualize protein/VHH/antibody sequences on a GTM using "
+    "sequence descriptors instead of SMILES:",
+    "  - Trigger when the input is amino-acid sequences (e.g. a CSV with a `Sequence`/`sequence` "
+    "column) and the user asks to 'visualize', 'map', or 'GTM' the sequences by descriptor.",
+    "  - Do NOT use gtm_optimization (it standardizes SMILES). Instead, for EACH requested "
+    "descriptor type, first compute the desc1d feature matrix, then build + plot a GTM:",
+    "      1. Basic physicochemistry: desc1d_basic_sequence_features(input_csv) -> matrix CSV.",
+    "      2. CDR-aware: desc1d_extract_abnumber_cdrs(input_csv) -> wide CSV, then "
+    "desc1d_cdr_physchem_features(cdr_wide_csv) -> matrix CSV.",
+    "      3. ISIDASeq (optional; needs the external ISIDASeq script): desc1d_isidaseq_features(input_csv).",
+    "  - For each matrix: gtm_from_feature_matrix(feature_csv, dataset_name, gtm_name, "
+    "feature_prefix='desc1d_') then save_feature_gtm_plot(gtm_name=..., color_by='<a desc1d_ "
+    "property column>'). Only `desc1d_` descriptor columns are used as features; identifiers "
+    "(`sequence_id`) and metadata are preserved for coloring but never featurized.",
+    "  - Produce one density map per descriptor type so the user can compare the sequence "
+    "topology across descriptor sets. If no activity labels exist, color points by a descriptor "
+    "property (e.g. a CDR length or hydrophobicity); do not fabricate an activity landscape.",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
 # ============================================================================
@@ -1677,6 +1695,7 @@ BIOINFORMATICS_INSTRUCTIONS = [
     "  - All descriptor columns are namespaced with a `desc1d_` prefix (the 1D analogue of the 3D path's `desc3d_`); identifiers/metadata like `sequence_id` and `sequence` are left unprefixed and must never be used as features.",
     "  - Combine the labels table plus any of the feature tables above into one strict matrix with `desc1d_build_sequence_feature_matrix` (join on `sequence_id`). The `desc1d_`-prefixed columns of the joined matrix are your `feature_columns`; the target column(s) from curation are your `target_columns`.",
     "  - Do NOT mix the 1D and 3D paths in a single table. Choose one path per dataset and carry its `id_column` (`sequence_id` for 1D, `structure_id` for 3D) forward consistently.",
+    "  - To VISUALIZE sequences in GTM space (not QSAR), feed any `desc1d_` matrix to `gtm_from_feature_matrix(feature_csv, ..., feature_prefix='desc1d_')` then `save_feature_gtm_plot(color_by='<desc1d_ property>')`; only `desc1d_` columns are used as descriptors, so `sequence_id` is never featurized. Build one map per descriptor type to compare.",
     "Step 4: Hand off to QSAR training with the correct non-SMILES contract.",
     "  - Instruct the training step to use `train_qsar_model` with `backend_name='lightgbm'` or `'tabicl'`, an explicit `feature_columns=<feature_columns>`, `target_columns=<target_columns>`, `smiles_column=<id_column>` (`'structure_id'` for the 3D path, `'sequence_id'` for the 1D path), and a random split.",
     "  - These are precomputed protein descriptors: scaffold/cluster splits, activity cliffs, consensus ensembles, fingerprint applicability domain, and Chemprop do NOT apply. Never request them for this dataset.",

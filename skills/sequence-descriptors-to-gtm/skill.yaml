@@ -1,0 +1,32 @@
+slug: sequence-descriptors-to-gtm
+title: Sequence descriptors to GTM
+summary: Featurize protein/VHH sequences with each descriptor type and visualize them on a GTM density map.
+status: stable
+tags:
+  - vhh
+  - sequence
+  - gtm
+  - visualization
+keywords:
+  - VHH GTM
+  - sequence chemical space
+  - descriptor map
+  - nanobody landscape
+  - sequence GTM
+required_tools:
+  - desc1d_basic_sequence_features
+  - desc1d_extract_abnumber_cdrs
+  - desc1d_cdr_physchem_features
+  - gtm_from_feature_matrix
+  - gtm_save_feature_plot
+optional_tools:
+  - desc1d_isidaseq_features
+  - desc1d_build_sequence_feature_matrix
+artifact_outputs:
+  - desc1d_basic_sequence_features_csv
+  - desc1d_cdr_physchem_features_csv
+  - gtm_density_map_png
+  - gtm_density_map_html
+example_prompts:
+  - Visualize my VHH sequences on a GTM using each descriptor type.
+  - Map these nanobody sequences in chemical space colored by a CDR property.

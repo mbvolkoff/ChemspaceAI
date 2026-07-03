@@ -597,6 +597,9 @@ class GTMAgentFactory(BaseAgentFactory):
             """,
             tools=[
                 GTMToolkit(),
+                # Sequence descriptors (VHH/antibody) so protein sequences can be
+                # featurized and visualized on a GTM via gtm_from_feature_matrix.
+                Desc1DSequenceFeatureToolkit(),
                 PointerPandasTools(),
                 SessionMemoryToolkit(),
                 save_gtm_landscape_plot,
@@ -760,6 +763,9 @@ class BioinformaticsFactory(BaseAgentFactory):
                 StructurePredictionToolkit(),
                 StructureFeatureToolkit(),
                 Desc1DSequenceFeatureToolkit(),
+                # Visualize the desc1d feature tables this agent produces on a GTM
+                # map (gtm_from_feature_matrix + save_feature_gtm_plot).
+                GTMToolkit(),
                 PointerPandasTools(),
             ],
             instructions=BIOINFORMATICS_INSTRUCTIONS,

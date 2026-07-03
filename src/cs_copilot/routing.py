@@ -138,6 +138,12 @@ _ROUTING_DOMAINS = (
         agent="SynPlanner",
         anchor_skill="retrosynthesis-planning",
     ),
+    _RoutingDomain(
+        label="sequence-gtm",
+        agent="GTM Agent",
+        anchor_skill="sequence-descriptors-to-gtm",
+        note="(protein/VHH sequences visualized on a GTM via desc1d descriptors)",
+    ),
 )
 
 
