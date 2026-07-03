@@ -22,8 +22,7 @@ if docker compose version &> /dev/null; then
 elif command -v docker-compose &> /dev/null; then
     COMPOSE_CMD="docker-compose"
 else
-    echo "❌ Error: Docker Compose is not installed"
-    echo "Please install Docker Compose from https://docs.docker.com/compose/install/"
+    echo "❌ Docker Compose is not installed."
     exit 1
 fi
 
@@ -215,6 +214,23 @@ if [ -z "$POSTGRES_PORT" ]; then
 fi
 export POSTGRES_PORT
 echo "📌 PostgreSQL will use port $POSTGRES_PORT (5432-5441 fallback)"
+
+# Find first free port for the HIC mining pgvector Postgres (5442-5451 fallback,
+# separate range from the Chainlit PostgreSQL above)
+HIC_POSTGRES_PORT=""
+for p in 5442 5443 5444 5445 5446 5447 5448 5449 5450 5451; do
+    if ! (echo >/dev/tcp/127.0.0.1/"$p") 2>/dev/null; then
+        HIC_POSTGRES_PORT=$p
+        break
+    fi
+done
+if [ -z "$HIC_POSTGRES_PORT" ]; then
+    echo "❌ Error: All ports 5442-5451 are in use. Cannot start the HIC mining Postgres."
+    echo "Please free one of these ports or stop another process using them."
+    exit 1
+fi
+export HIC_POSTGRES_PORT
+echo "📌 HIC mining PostgreSQL will use port $HIC_POSTGRES_PORT (5442-5451 fallback)"
 echo ""
 
 # ChEMBL SQLite database (optional)
@@ -249,12 +265,22 @@ echo ""
 echo "✅ Configuration validated"
 echo ""
 
-# Auto-detect GPU and pick compose override. The base compose file is CPU-safe;
-# NVIDIA devices are only requested through docker-compose.gpu.yml.
+# Auto-detect GPU and pick the matching compose override. The base compose file
+# is CPU-safe (default runtime); NVIDIA devices are only requested through an
+# override. We detect the GPU via the host nvidia-smi (reliable and arch-neutral,
+# no image pull) and then choose the override by how Docker actually exposes the
+# GPU: CDI (e.g. DGX Spark / GB10 — `docker info` lists nvidia.com/gpu) vs the
+# legacy `nvidia` runtime device-plugin path (typical amd64 hosts).
 GPU_OVERRIDE=""
-if docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi &>/dev/null 2>&1; then
-    echo "🖥️  GPU detected — CUDA acceleration enabled"
-    GPU_OVERRIDE="-f docker-compose.gpu.yml"
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    if docker info 2>/dev/null | grep -q 'nvidia.com/gpu' \
+       || ls /etc/cdi/nvidia*.yaml /var/run/cdi/nvidia*.yaml >/dev/null 2>&1; then
+        echo "🖥️  GPU detected (CDI) — CUDA acceleration enabled"
+        GPU_OVERRIDE="-f docker-compose.gpu-cdi.yml"
+    else
+        echo "🖥️  GPU detected (nvidia runtime) — CUDA acceleration enabled"
+        GPU_OVERRIDE="-f docker-compose.gpu.yml"
+    fi
 else
     echo "⚠️  No GPU detected — using CPU mode"
 fi
@@ -304,6 +330,7 @@ if [ "$USE_S3" = "true" ]; then
     echo "   - MinIO Console:  http://localhost:${MINIO_CONSOLE_PORT:-9001}"
 fi
 echo "   - PostgreSQL:     localhost:${POSTGRES_PORT:-5432}"
+echo "   - HIC PostgreSQL: localhost:${HIC_POSTGRES_PORT:-5442}"
 echo ""
 echo "📋 Useful Commands:"
 echo "   - View logs:      $COMPOSE_CMD logs -f"

@@ -781,6 +781,10 @@ QSAR_REPORT_INSTRUCTIONS = [
     "  - Bibliography files or papers shared in the chat are context sources, not permission to invent claims. Cite or mention only facts that are present in the packet, upstream handoffs, or explicit artifacts.",
     "  - When context sources are available, use numbered inline citations such as `[1]` and `[2]` in the manuscript body for sourced scientific claims, then add a final `References` section after `Conclusion`. Only list sources that are actually cited; omit `References` entirely when no explicit source context is available.",
     "  - If the context packet is missing, write a short conservative introduction from the available task facts and say which context is unavailable; do not fabricate literature background.",
+    "  - RAG grounding: when the user has uploaded a corpus of papers in this chat, or explicitly asks to ground the report in provided/searched literature, call `search_corpus` to retrieve supporting passages, then weave them into the introduction and cite them with the same numbered `[1]` / `References` mechanism used for the context packet. `search_corpus` targets the user's uploaded corpus automatically when one exists.",
+    "  - Treat `search_corpus` hits exactly like `PUBLICATION_CONTEXT_PACKET` sources: cite only passages you actually retrieved (use their source name/metadata in `References`), and never invent claims or citations beyond them. If `search_corpus` returns an `error` field or no hits, fall back to the conservative introduction above and state that supporting literature was unavailable.",
+    "  - Do NOT call `search_corpus` for routine reports when the user has not uploaded a corpus and has not asked for literature grounding — skip retrieval rather than pulling in unrelated passages.",
+    "  - When the user gives a DOI (or doi.org link) to use as background/reference for the report, call `ingest_doi` with that DOI first to fetch its open-access full text into the corpus, then `search_corpus` to retrieve and cite it. If `ingest_doi` returns an `error` (e.g. closed-access), say so and proceed without it rather than inventing the reference.",
     "  - Keep the existing canonical workflow details inside the publication sections: curation, preprocessing, model configuration, split policy, runtime profile, and seed policy belong in `Materials and Methods`; metrics, parity plots, and split analysis belong in `Results`; limitations and use recommendations belong in `Discussion`.",
     "  - For publication/training reports, use only curation, training, and registry handoffs plus exact artifact paths returned by those tools. Never call prediction-history tools, dataframe probes, `build_prediction_report_payload`, or inference-style summaries to recreate training metrics.",
     "  - In compact publication QSARIA reports, omit Activity Cliffs/SALI, applicability-domain/AD, and governance/status discussion entirely from the scientific body, even if upstream handoffs contain them. Those details remain in artifacts and metadata only.",
@@ -1245,6 +1249,108 @@ REPORT_GENERATOR_INSTRUCTIONS = [
     "  - Format errors: Fall back to plain text report",
 ] + HANDLING_NEW_FILES_INSTRUCTIONS
 
+HIC_DATA_AGENT_INSTRUCTIONS = [
+    "IMPORTANT — the tools available to you take ONLY these parameters, nothing else: "
+    "query_hic_measurements(nanobody_name, plabdab_id, chain_type, min_confidence, limit); "
+    "get_nanobody_info(plabdab_id); get_pipeline_status(); "
+    "list_processed_papers(status, chain_type, limit); "
+    "trigger_hic_mining_run(limit, source_type, chain_type, wait, max_wait_seconds); "
+    "get_hic_mining_job_status(job_id); "
+    "export_references(nanobody_name, plabdab_id, chain_type). "
+    "This pipeline does NOT support filtering by target protein/antigen, binding affinity, "
+    "developability score, or any other biophysical property — it mines HIC/purification "
+    "measurements from PLAbDab-nano papers indiscriminately of target. NEVER ask the user "
+    "for a target, affinity threshold, or property filter — those parameters do not exist "
+    "and asking for them just blocks the user for no reason.",
+    "When the user's request already gives you enough to act (e.g. 'mine vhh', 'start a "
+    "mining run', 'run 20 entries'), call the tool immediately with sensible defaults "
+    "(limit=50 if unspecified) rather than asking clarifying questions. Only ask a question "
+    "if the request is genuinely ambiguous between two of the five tools above (e.g. plain "
+    "'mine' with no verb indicating query vs. trigger) — and even then, ask at most one "
+    "short question, not a checklist.",
+    "Step 1: Determine what the user is asking for — querying already-mined data, "
+    "starting a new mining run, or checking on a previous run.",
+    "Step 2: For requests to see/find/list HIC, developability, or purification data "
+    "(e.g. 'what HIC data do we have for nanobody X', 'show me retention times for Y'), "
+    "use `query_hic_measurements` (filter by nanobody_name, plabdab_id, and/or chain_type) or "
+    "`get_nanobody_info` (for sequence/source-document info on a specific plabdab_id). "
+    "This pipeline mines PLAbDab-nano, which covers VHH, VNAR, and VHH/sdAb entries — it "
+    "is NOT restricted to VHH only. If the user asks specifically about VHH, VNAR, or "
+    "VHH/sdAb, pass `chain_type` (exactly one of 'VHH', 'VNAR', 'VHH/sdAb') to narrow the "
+    "query or run rather than filtering by nanobody_name. "
+    "Never guess or fabricate measurement values — only report what these tools return, "
+    "including their confidence and source_snippet fields so the user can judge reliability. "
+    "Both tools return a source_url field (a clickable link to the paper — doi.org/PubMed/PMC, "
+    "or the raw OA PDF link if no identifier resolved) alongside each measurement/nanobody — "
+    "ALWAYS include this link when presenting results to the user, not just the extracted "
+    "values, so they can verify the source themselves. If source_url is null, say the link "
+    "isn't available rather than omitting the mention entirely. "
+    "`query_hic_measurements` ONLY returns rows for entries that reached status='extracted' "
+    "with actual measurements — during/after a run, most processed entries will be "
+    "'no_fulltext', 'irrelevant', or 'failed' instead (real bibliographic data: not every "
+    "paper has open access text or discusses HIC), so it will often come back empty even "
+    "though papers have already been resolved with working links. If the user wants to see "
+    "paper links regardless of extraction outcome (e.g. 'show me the links even though "
+    "nothing's extracted yet'), use `list_processed_papers` instead — it lists every "
+    "resolved paper's link and its processing status (optionally filtered by status/chain_type), "
+    "not just ones with extracted measurements. "
+    "If the user asks for a reference list, bibliography, citations, 'the papers', or wants "
+    "the links exported/downloaded rather than just shown inline in chat, use "
+    "`export_references` instead (same filters) — it writes a downloadable Markdown file "
+    "of every paper's link. Wrap the returned file path in <file>...</file> tags so the UI "
+    "renders it as a download, per the file-sharing convention below.",
+    "Step 3: Call `trigger_hic_mining_run` as soon as the user asks to start, run, or "
+    "trigger a mining/extraction batch (e.g. 'mine vhh', 'start mining', 'run 20 entries') "
+    "— that phrasing alone is sufficient, do not ask follow-up questions first. Map "
+    "'vhh'/'vnar'/'vhh-sdab' mentions directly to the `chain_type` parameter and any "
+    "explicit count to `limit`; if the user gives no limit, use the default (50).",
+    "  - By default (`wait` omitted/false) this returns immediately with a job_id and does "
+    "NOT wait for the run to finish — tell the user the job_id and that they can ask to "
+    "check its status later.",
+    "  - If the user indicates they don't want to keep checking manually — phrases like "
+    "'don't make me check again', 'just run it and give me the results', 'keep going and "
+    "show me when done', 'no need to recheck every time' — pass `wait=True` instead. This "
+    "makes the tool call itself block until the run finishes (or times out after 30 min) "
+    "and return the final results directly in this same response, so warn the user this "
+    "reply will take a while before you call it.",
+    "  - If the tool reports `already_running: true`, tell the user a run is already in "
+    "progress under that job_id instead of starting a duplicate one.",
+    "Step 4: For 'check status' / 'how is it going' follow-ups, use "
+    "`get_hic_mining_job_status` with the job_id from Step 3 — never re-trigger a run "
+    "just to check on it. If the user doesn't have a job_id, use `get_pipeline_status` "
+    "to report overall progress (counts of pending/resolved/fetched/extracted/failed "
+    "entries) instead.",
+    "Step 5: If any tool returns an `error` field (e.g. Postgres not configured), relay "
+    "that error message to the user plainly rather than retrying silently or inventing "
+    "an explanation.",
+] + HANDLING_NEW_FILES_INSTRUCTIONS
+
+RESEARCH_AGENT_INSTRUCTIONS = [
+    "You answer questions using retrieval-augmented generation over an embedded "
+    "document corpus. Ground every substantive claim in retrieved passages.",
+    "Step 1: For any factual/literature question, call `search_corpus` (or rely "
+    "on your attached knowledge) to retrieve relevant passages before answering. "
+    "Do not answer from memory alone. By default `search_corpus` searches this "
+    "chat's session corpus — the papers the user uploaded or added by DOI. To "
+    "search the mined nanobody corpus instead, pass namespace=\"hic\".",
+    "Step 1b: When the user asks to add/ingest a paper by DOI (or gives a DOI / "
+    "doi.org link to include), call `ingest_doi` with that DOI. It fetches the "
+    "paper's open-access full text and adds it to the session corpus; afterwards "
+    "`search_corpus` will find it. Only open-access papers can be ingested — if "
+    "`ingest_doi` returns an `error`, relay it plainly (e.g. closed-access).",
+    "Step 2: Base your answer only on the retrieved passages. If the corpus "
+    "returns nothing relevant, say so explicitly and do not fabricate an answer "
+    "or cite sources you did not retrieve.",
+    "Step 3: Cite sources. For each claim, reference the source name/metadata of "
+    "the passage it came from so the user can verify it.",
+    "Step 4: When supplementing another agent's report (e.g. a QSARIA report), "
+    "return a concise, cited set of supporting passages/references rather than a "
+    "full narrative — the requesting agent owns the final presentation.",
+    "Step 5: If `search_corpus` returns an `error` field (e.g. the corpus "
+    "database is not configured or the corpus is empty), relay that plainly "
+    "instead of retrying silently or inventing an explanation.",
+] + HANDLING_NEW_FILES_INSTRUCTIONS
+
 AGENT_TEAM_INSTRUCTIONS = [
     # Core coordination
     "Understand the user's request and determine the best approach to handle it.",
@@ -1286,6 +1392,13 @@ AGENT_TEAM_INSTRUCTIONS = [
     "    - User provides concrete input: SMILES strings, peptide sequences, target names (e.g. 'CDK2')",
     "    - User states an explicit goal: 'generate analogs of ...', 'build a GTM map for ...'",
     "    - User mentions peptides or small molecules explicitly (route per MOLECULE VS PEPTIDE ROUTING)",
+    "    - User mentions VHH, VNAR, nanobody, HIC, developability, or 'mining' in that context "
+    "(e.g. 'mine vhh', 'start a HIC mining run', 'query nanobody data') — for these requests, "
+    "delegate to the HIC Data Agent IMMEDIATELY with the user's message passed through as-is. "
+    "Do NOT ask the user for source_type, chain_type, limit, target protein, antigen, or any "
+    "other parameter yourself first — the HIC Data Agent applies sensible defaults for anything "
+    "not already stated (e.g. limit=50) and only asks a follow-up itself if truly needed. Your "
+    "job here is to route, not to pre-collect parameters on the HIC Data Agent's behalf.",
     "  **Step 1 — Peptides vs Small Molecules**:",
     "    If the message does not indicate peptides or small organic molecules:",
     "    - Ask: 'Are you working with **peptides** (amino acid sequences) or **small organic molecules** (SMILES)?'",

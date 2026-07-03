@@ -258,6 +258,7 @@ The system uses a **Factory Pattern + Registry** for agent creation. The default
 | **Molecular Designer** | Small-molecule design via autoencoder and LLM engines, including standalone and GTM-guided modes |
 | **Peptide Designer** | Peptide design via WAE and LLM engines, latent-space GTM workflows, and DBAASP-backed peptide activity landscapes |
 | **SynPlanner** | Retrosynthetic planning and route visualization for target molecules (install with `uv sync --extra synplanner`) |
+| **HIC Data Agent** | Query mined HIC/developability nanobody data, trigger background mining batch runs, check pipeline/job progress (install with `uv sync --extra hic`) |
 
 ### Separate Evaluation Agent
 
@@ -269,6 +270,84 @@ The system uses a **Factory Pattern + Registry** for agent creation. The default
 Agents share state via `session_state` and persist memory in SQLite. All file I/O goes through a unified S3/local storage abstraction.
 
 For full architectural details, see the [documentation](https://laboratoire-de-chemoinformatique.github.io/chemspacecopilot/).
+
+## HIC / Developability Mining Pipeline
+
+A resumable batch pipeline that mines
+[PLAbDab-nano](https://opig.stats.ox.ac.uk/webapps/plabdab-nano/) (~4900
+open-access VHH/VNAR nanobody entries) for hydrophobic interaction
+chromatography (HIC) and developability data, using an
+[Agno](https://docs.agno.com/) `Workflow` with two LLM agents
+(relevance classifier + measurement extractor) and agentic RAG over a
+pgvector-backed knowledge store. The batch itself runs via the
+`cscopilot-hic-mine` CLI (below); the chat team's **HIC Data Agent** can
+query already-mined results and trigger/monitor a batch run from the
+Chainlit UI without blocking the chat turn (it spawns the CLI as a
+background process and returns a `job_id` immediately).
+
+### Setup
+
+```bash
+uv sync --extra hic --extra postgresql   # psycopg v3 (pgvector) — see note below
+```
+
+Requires a Postgres database with the `vector` extension available
+(`CREATE EXTENSION vector`). Set in `.env`:
+
+```bash
+CONTACT_EMAIL=you@example.com   # polite-pool contact for OpenAlex/Unpaywall/Europe PMC
+HIC_PG_HOST=localhost
+HIC_PG_USER=hic_mining
+HIC_PG_PASSWORD=...
+HIC_PG_DATABASE=hic_mining
+```
+
+### Running
+
+```bash
+cscopilot-hic-mine --seed-only              # download PLAbDab CSV + seed processing_state
+cscopilot-hic-mine --limit 5 --dry-run       # preview id resolution only, no writes/LLM calls
+cscopilot-hic-mine --limit 50                # process 50 pending entries (always resumes automatically)
+```
+
+Results land in four Postgres tables: `documents`, `nanobodies`,
+`hic_measurements` (every numeric field nullable, paired with a unit field,
+and carrying `source_snippet`/`location`/`confidence` provenance), and
+`processing_state` (per-entry status, so a killed run can be resumed by
+re-invoking the same command).
+
+### Known limits
+
+- **No DOI/PMID/patent identifiers in the bulk PLAbDab-nano export.** The
+  dataset's `source` column is the origin sequence database
+  (GenBank/SAbDab/TheraSAbDab), not a literature identifier. Source papers
+  are resolved via an OpenAlex title+author search instead — this can fail
+  to resolve or mis-resolve on ambiguous titles (`processing_state.status`
+  reflects this: `failed` with an `error` explaining why).
+- **No patent-sourced entries exist in the current bulk export**, so patent
+  full-text retrieval (`sources/patents.py`) is a documented stub, not wired
+  into the workflow.
+- **Paywalled papers with no open-access route** are recorded as
+  `processing_state.status = 'no_fulltext'` and are not retried
+  automatically.
+- **Figure-only values are not extracted.** The extractor is instructed to
+  return `null` rather than infer, but a value shown only in a plot (not in
+  text or a table it can read) is invisible to it by construction — flagged
+  as a known gap, not auto-detected. `extraction_notes` on
+  `HICMeasurementExtraction` may mention this when it happens.
+- **Table extraction (`pdfplumber`) is best-effort**; malformed or rotated
+  tables may still yield low-confidence or missing extractions.
+- **Supplementary materials are fetched for PMC-sourced entries only.**
+  Europe PMC's `/{id}/supplementaryFiles` endpoint (no source prefix, unlike
+  `fullTextXML`) returns a zip of SI files when available; PDF entries in it
+  are extracted and chunked into the same RAG store as the main article,
+  tagged `section=supplementary`. Non-PDF entries (figures, spreadsheets,
+  etc.) are skipped — only PDF SI content is currently extracted. No
+  equivalent exists for PMID-only (non-PMC) or direct-PDF-fetched entries.
+- The `hic` and `postgresql` optional-dependency groups intentionally use
+  *different* Postgres drivers (`psycopg` v3 vs `psycopg2-binary`) — the
+  `hic` group is required because Agno's `PgVector` integration only
+  supports psycopg v3.
 
 ## License
 
