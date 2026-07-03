@@ -314,6 +314,68 @@ def test_publication_export_rebuilds_malformed_tables_from_markdown(monkeypatch,
     assert "figures/01_parity_random.png" in result["session_files"]["figures"]
 
 
+def test_publication_export_uses_markdown_table_over_empty_payload_table(monkeypatch, tmp_path):
+    original_prefix = _reset_storage(monkeypatch, tmp_path)
+    payload = init_report_payload(
+        report_type="qsaria_publication",
+        title="Merck HIC VHH Publication Report",
+        intro="",
+        metadata={"model_id": "hic_vhh"},
+    )
+    results = add_section(payload, title="Results")
+    results["blocks"].append(
+        {
+            "type": "table",
+            "caption": (
+                "Table 1. Test set performance metrics for HIC retention time prediction "
+                "across feature type and model architecture combinations."
+            ),
+            "label": "tab:results",
+            "columns": [],
+            "rows": [],
+        }
+    )
+    markdown = (
+        "# Merck HIC VHH Publication Report\n\n"
+        "## Results\n\n"
+        "Table 1 presents the test set metrics for each combination.\n\n"
+        "**Table 1.** Test set performance metrics for HIC retention time prediction.\n\n"
+        "| Features | Backend | RMSE (min) | MAE (min) | R² | Train Duration |\n"
+        "|---|---|---:|---:|---:|---:|\n"
+        "| 3D (25 desc3d_) | LightGBM | 1.122 | 1.095 | −0.048 | 1.16 s |\n"
+        "| **3D (25 desc3d_)** | **TabICL** | **0.810** | **0.612** | "
+        "**+0.535** | **3.13 s** |\n"
+        "| 1D (88 desc1d_) | LightGBM | 3.051 | 2.796 | −0.329 | 0.17 s |\n"
+        "| 1D (88 desc1d_) | TabICL | 1.819 | 1.532 | −6.404 | 3.15 s |\n"
+    )
+    try:
+        result = QSARReportingToolkit().export_publication_report_bundle(
+            payload=payload,
+            report_markdown=markdown,
+            report_id="hic_report",
+            agent=DummyAgent(),
+        )
+    finally:
+        S3.prefix = original_prefix
+
+    exported_payload = json.loads(Path(result["session_files"]["payload"]).read_text())
+    table = exported_payload["sections"][0]["blocks"][1]
+    latex = Path(result["session_files"]["latex"]).read_text()
+    assert table["columns"] == [
+        "Features",
+        "Backend",
+        "RMSE (min)",
+        "MAE (min)",
+        "R²",
+        "Train Duration",
+    ]
+    assert table["rows"][1][1] == "**TabICL**"
+    assert "Aucune colonne disponible" not in latex
+    assert "Aucune donnee disponible" not in latex
+    assert "Features & Backend & RMSE" in latex
+    assert r"\textbf{TabICL}" in latex
+
+
 def test_publication_export_repairs_agent_payload_regressions(monkeypatch, tmp_path):
     original_prefix = _reset_storage(monkeypatch, tmp_path)
     payload = init_report_payload(
