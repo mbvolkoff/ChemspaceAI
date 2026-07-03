@@ -336,6 +336,85 @@ def test_has_smiles_signal(tmp_path):
     assert _has_smiles_signal(str(struct_csv), "nope") is False
 
 
+def test_infer_precomputed_feature_columns(tmp_path):
+    from cs_copilot.tools.prediction.training_orchestration import infer_precomputed_feature_columns
+
+    csv_path = tmp_path / "nanobody.csv"
+    pd.DataFrame(
+        {
+            "SeqID": ["nb1", "nb2"],
+            "HIC_RT_min": [1.0, 2.0],
+            "desc1d_length": [120, 118],
+            "desc1d_charge": [0.1, 0.2],
+            "sequence": ["EVQL", "EVQL"],
+        }
+    ).to_csv(csv_path, index=False)
+
+    feature_columns = infer_precomputed_feature_columns(
+        str(csv_path),
+        id_column="SeqID",
+        target_columns=["HIC_RT_min"],
+    )
+    assert feature_columns == ["desc1d_length", "desc1d_charge"]
+
+
+def test_build_applicability_domain_skips_non_smiles_dataset(tmp_path):
+    from cs_copilot.tools.prediction.backend import PredictionTaskSpec
+    from cs_copilot.tools.prediction.training_orchestration import (
+        build_applicability_domain_for_training,
+    )
+
+    csv_path = tmp_path / "struct.csv"
+    pd.DataFrame(
+        {
+            "SeqID": ["nb1", "nb2", "nb3"],
+            "desc1d_length": [120, 118, 119],
+            "HIC_RT_min": [1.0, 2.0, 1.5],
+        }
+    ).to_csv(csv_path, index=False)
+    output_dir = tmp_path / "run"
+    output_dir.mkdir()
+    (output_dir / "splits.json").write_text('[{"train": [0, 1, 2]}]')
+
+    summary = build_applicability_domain_for_training(
+        train_csv=str(csv_path),
+        primary_run={"splits_path": str(output_dir / "splits.json")},
+        primary_output_dir=output_dir,
+        task=PredictionTaskSpec(
+            task_type="regression",
+            smiles_columns=["SeqID"],
+            target_columns=["HIC_RT_min"],
+        ),
+    )
+    assert summary.get("skipped") is True
+    assert "Applicability domain skipped" in summary.get("reason", "")
+
+
+def test_prepare_training_dataset_preserves_sequence_ids(tmp_path):
+    from cs_copilot.tools.prediction.qsar_training_toolkit import QSARTrainingToolkit
+
+    csv_path = tmp_path / "nanobody.csv"
+    pd.DataFrame(
+        {
+            "SeqID": ["nb1", "nb2"],
+            "HIC_RT_min": [1.0, 2.0],
+            "desc1d_length": [120, 118],
+        }
+    ).to_csv(csv_path, index=False)
+
+    summary = QSARTrainingToolkit().prepare_training_dataset(
+        str(csv_path),
+        smiles_column="SeqID",
+        target_columns=["HIC_RT_min"],
+        output_csv=str(tmp_path / "prepared.csv"),
+    )
+    assert summary["molecule_dataset"] is False
+    assert summary["id_column"] == "SeqID"
+    prepared = pd.read_csv(tmp_path / "prepared.csv")
+    assert list(prepared.columns) == ["SeqID", "HIC_RT_min"]
+    assert prepared["SeqID"].tolist() == ["nb1", "nb2"]
+
+
 # --------------------------------------------------------------------------- #
 # Inference skip-SMILES detection
 # --------------------------------------------------------------------------- #

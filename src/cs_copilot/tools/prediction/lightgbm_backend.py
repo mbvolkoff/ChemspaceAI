@@ -22,12 +22,14 @@ from cs_copilot.storage import S3
 from cs_copilot.tools.activity_cliffs import ACTIVITY_CLIFF_ANNOTATION_PREFIX
 
 from .backend import (
+    MIN_TRAINING_ROWS,
     BackendNotAvailableError,
     InvalidPredictionInputError,
     PredictionBackend,
     PredictionExecutionError,
     PredictionModelRecord,
     PredictionTaskSpec,
+    insufficient_training_rows_message,
 )
 from .backend_capabilities import enrich_backend_environment
 from .qsar_training_policy import describe_compute_environment, project_now
@@ -65,6 +67,17 @@ def _normalize_category_value(value: Any) -> Any:
         except Exception:
             return value
     return value
+
+
+def _identifier_columns(df: pd.DataFrame, task: PredictionTaskSpec) -> List[str]:
+    """Return non-feature identifier columns worth carrying into artifacts."""
+    candidates = [*(task.smiles_columns or []), "smiles", "Drug_ID"]
+    columns: List[str] = []
+    excluded = set(task.target_columns)
+    for column in candidates:
+        if column in df.columns and column not in excluded and column not in columns:
+            columns.append(column)
+    return columns
 
 
 class LightGBMBackend(PredictionBackend):
@@ -498,14 +511,15 @@ class LightGBMBackend(PredictionBackend):
             task,
             sanitized_args,
         )
-        working = dataset[
-            feature_columns
-            + [target_column]
-            + [c for c in ("smiles", "Drug_ID") if c in dataset.columns]
-        ].copy()
-        if len(working) < 10:
+        id_columns = _identifier_columns(dataset, task)
+        working = dataset[feature_columns + [target_column] + id_columns].copy()
+        if len(working) < MIN_TRAINING_ROWS:
             raise InvalidPredictionInputError(
-                "LightGBM V1 requires at least 10 rows after target cleanup."
+                insufficient_training_rows_message(
+                    len(working),
+                    backend_label="LightGBM V1",
+                    target_column=target_column,
+                )
             )
 
         encoded_features, categorical_mappings = self._encode_categorical_frame(
@@ -635,6 +649,11 @@ class LightGBMBackend(PredictionBackend):
         test_predictions_path = model_dir / "test_predictions.csv"
         predictions_df = pd.DataFrame(
             {
+                **{
+                    column: encoded_working.iloc[test_idx][column].reset_index(drop=True)
+                    for column in id_columns
+                    if column in encoded_working.columns
+                },
                 target_column: y_pred.reset_index(drop=True),
                 "prediction": y_pred.reset_index(drop=True),
                 "y_true": y_test.reset_index(drop=True),

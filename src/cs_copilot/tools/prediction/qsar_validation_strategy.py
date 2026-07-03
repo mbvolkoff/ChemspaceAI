@@ -81,11 +81,17 @@ def _coerce_split_sizes(raw: Any) -> List[float]:
     if raw is None:
         return list(DEFAULT_SPLIT_SIZES)
     if not isinstance(raw, (list, tuple)) or len(raw) != 3:
-        raise ValueError("validation_strategy.split_sizes must be a list of 3 numbers.")
+        raise ValueError(
+            "validation_strategy.split_sizes must be a list of 3 numbers "
+            f"(train, val, test); received {raw!r}."
+        )
     values = [float(item) for item in raw]
     total = sum(values)
     if any(item <= 0 for item in values) or abs(total - 1.0) > 1e-6:
-        raise ValueError("validation_strategy.split_sizes must be positive and sum to 1.0.")
+        raise ValueError(
+            "validation_strategy.split_sizes must be three positive fractions "
+            f"summing to 1.0; received {values} (sum={total:.6g})."
+        )
     return values
 
 

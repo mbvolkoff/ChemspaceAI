@@ -17,7 +17,11 @@ from sklearn.cluster import KMeans
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
-from .backend import InvalidPredictionInputError
+from .backend import (
+    MIN_TRAINING_ROWS,
+    InvalidPredictionInputError,
+    insufficient_training_rows_message,
+)
 
 
 def _murcko_scaffold_smiles(smiles: str) -> str:
@@ -124,8 +128,10 @@ def build_tabular_split_payload(
     feature_columns: Optional[List[str]] = None,
 ) -> List[Dict[str, List[int]]]:
     n_rows = len(df)
-    if n_rows < 10:
-        raise InvalidPredictionInputError("Split generation requires at least 10 rows.")
+    if n_rows < MIN_TRAINING_ROWS:
+        raise InvalidPredictionInputError(
+            insufficient_training_rows_message(n_rows, backend_label="Split generation")
+        )
 
     counts = _target_counts(n_rows, split_sizes)
     indices = np.arange(n_rows)

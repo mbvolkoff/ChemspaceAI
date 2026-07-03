@@ -186,3 +186,42 @@ def test_unknown_validation_strategy_is_rejected():
         assert "holdout, repeated_holdout" in str(exc)
     else:
         raise AssertionError("unsupported validation strategy should be rejected")
+
+
+def test_invalid_split_sizes_error_echoes_received_values():
+    try:
+        resolve_validation_strategy(
+            requested_protocol="standard_qsar",
+            validation_strategy={
+                "type": "holdout",
+                "split_sizes": [0.8, 0.3, 0.1],
+            },
+            training_profile="heavy_validation",
+        )
+    except ValueError as exc:
+        message = str(exc)
+        assert "[0.8, 0.3, 0.1]" in message
+        assert "sum=1.2" in message
+    else:
+        raise AssertionError("split_sizes summing to 1.2 should be rejected")
+
+
+def test_invalid_ratio_derived_split_sizes_error_echoes_derived_triple():
+    # val + test > 1.0 drives the derived train ratio negative; the message must
+    # surface the resulting triple so the agent can see what it produced.
+    try:
+        resolve_validation_strategy(
+            requested_protocol="standard_qsar",
+            validation_strategy={
+                "type": "holdout",
+                "validation_ratio": 0.6,
+                "test_ratio": 0.6,
+            },
+            training_profile="heavy_validation",
+        )
+    except ValueError as exc:
+        message = str(exc)
+        assert "positive fractions" in message
+        assert "-0.2" in message
+    else:
+        raise AssertionError("negative derived train ratio should be rejected")

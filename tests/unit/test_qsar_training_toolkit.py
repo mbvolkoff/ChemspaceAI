@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
+import pytest
+
 from cs_copilot.tools.prediction.qsar_training_toolkit import QSARTrainingToolkit
 
 
@@ -266,6 +269,86 @@ def test_explicit_morgan_only_standard_qsar_keeps_single_representation(tmp_path
     assert "campaign_started" not in result
     assert captured["representation_name"] == "morgan_only"
     assert result["representation_name"] == "morgan_only"
+
+
+def test_sequence_descriptor_csv_trains_as_precomputed_tabular_without_molecular_features(
+    tmp_path, monkeypatch
+):
+    toolkit = QSARTrainingToolkit()
+    train_csv = tmp_path / "d1_1d_qsar_train.csv"
+    pd.DataFrame(
+        {
+            "sequence_id": [f"seq_{index:02d}" for index in range(12)],
+            "sequence": ["EVQLVESGGGLVQPGGSLRLSCAASGFTFSSYA" for _ in range(12)],
+            "HIC_RT_min": [float(index) / 10.0 for index in range(12)],
+            "desc1d_length": [120 + index for index in range(12)],
+            "desc1d_charge": [float(index % 3) for index in range(12)],
+            "batch": ["A"] * 12,
+        }
+    ).to_csv(train_csv, index=False)
+
+    captured: dict[str, object] = {}
+
+    def fail_prepare(**kwargs):
+        raise AssertionError("Molecular Morgan/RDKit feature preparation should not run.")
+
+    def fake_lightgbm_train(**kwargs):
+        captured.update(kwargs)
+        return _fake_train_result(
+            tmp_path,
+            backend_name="lightgbm",
+            representation_name="precomputed_tabular",
+            validation_protocol=kwargs["validation_protocol"],
+        )
+
+    monkeypatch.setattr(toolkit, "_prepare_tabular_training_dataset", fail_prepare)
+    monkeypatch.setattr(toolkit.lightgbm_toolkit, "train_lightgbm_model", fake_lightgbm_train)
+
+    result = toolkit.train_qsar_model(
+        train_csv=str(train_csv),
+        backend_name="lightgbm",
+        task_type="regression",
+        output_dir=str(tmp_path / "out"),
+        smiles_column="sequence_id",
+        target_columns=["HIC_RT_min"],
+        validation_protocol="standard_qsar",
+        representation_name="morgan_only",
+    )
+
+    assert captured["train_csv"] == str(train_csv)
+    assert captured["smiles_column"] == "sequence_id"
+    assert captured["feature_columns"] == ["desc1d_length", "desc1d_charge"]
+    assert captured["validation_strategy"] == {"type": "holdout", "split_family": "random"}
+    assert captured["extra_args"]["skip_molecule_applicability_domain"] is True
+    assert captured["extra_args"]["id_column"] == "sequence_id"
+    assert result["representation_name"] == "precomputed_tabular"
+    assert result["feature_preparation"]["mode"] == "precomputed_tabular_features"
+    assert result["feature_columns_count"] == 2
+    assert result["structure_guardrails"]["no_smiles_signal"] is True
+    assert result["structure_guardrails"]["requested_representation_name"] == "morgan_only"
+
+
+def test_chemprop_rejects_sequence_descriptor_csv_without_smiles(tmp_path):
+    toolkit = QSARTrainingToolkit()
+    train_csv = tmp_path / "sequence_train.csv"
+    pd.DataFrame(
+        {
+            "sequence_id": ["seq_01", "seq_02"],
+            "sequence": ["EVQLVESGGGLVQPGGSLRLSCAASGFTFSSYA", "QVQLQESGGGLVQAGGSLRLSCAAS"],
+            "HIC_RT_min": [1.0, 2.0],
+            "desc1d_length": [120, 118],
+        }
+    ).to_csv(train_csv, index=False)
+
+    with pytest.raises(ValueError, match="Chemprop requires a column containing parseable SMILES"):
+        toolkit.train_qsar_model(
+            train_csv=str(train_csv),
+            backend_name="chemprop",
+            task_type="regression",
+            output_dir=str(tmp_path / "out"),
+            smiles_column="sequence_id",
+            target_columns=["HIC_RT_min"],
+        )
 
 
 def test_repeated_holdout_single_representation_returns_registry_payload_for_each_split(
